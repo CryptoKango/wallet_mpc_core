@@ -1,0 +1,4 @@
+interface:
+  display_name: "MPC 问题诊断"
+  short_description: "追踪 MPC 协议、存储和签名错误，基于证据定位根因及受影响范围"
+  default_prompt: "使用 $mpc-debug-trace 分析故障证据并定位根因，不擅自修改实现。"

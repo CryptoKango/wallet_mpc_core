@@ -1,0 +1,43 @@
+[workspace]
+resolver = "3"
+members = ["crates/mpc-host-ffi", "crates/mpc-host-sdk", "crates/mpc-types", "crates/mpc-runtime", "crates/mpc-ffi", "crates/mpc-engine", "crates/mpc-crypto", "tools/mpc-lab", "tools/mpc-phone-demo"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99.1"
+publish = false
+
+[workspace.dependencies]
+blake2 = "=0.10.6"
+serde_json = "=1.0.157"
+sha3 = "=0.10.9"
+tempfile = "=3.20.0"
+libc = "=0.2.191"
+rustix = { version = "=1.1.5", features = ["event", "net"] }
+secp256k1 = { version = "=0.29.100", features = ["recovery"] }
+mpc-host-sdk = { path = "crates/mpc-host-sdk" }
+chacha20poly1305 = "=0.10.1"
+postcard = { version = "=1.2.0", features = ["alloc"] }
+serde = { version = "=1.0.228", features = ["derive"] }
+sha2 = "=0.10.9"
+thiserror = "=2.0.21"
+sl-dkls23 = { version = "=1.0.1-beta", default-features = false }
+sl-mpc-mate = { version = "=1.0.0-beta", default-features = false }
+k256 = { version = "=0.13.4", default-features = false, features = ["ecdsa"] }
+futures-executor = "0.3"
+frost-core = { version = "=3.0.0", default-features = false, features = ["serialization"] }
+frost-secp256k1-tr = { version = "=3.0.0", default-features = false, features = ["serialization"] }
+bitcoin = { version = "=0.32.8", default-features = false, features = ["std"] }
+mpc-crypto = { path = "crates/mpc-crypto" }
+frost-ed25519 = { version = "=3.0.0", default-features = false, features = ["serialization"] }
+ed25519-dalek = { version = "=2.2.0", default-features = false, features = ["std"] }
+rand_core = { version = "=0.6.4", features = ["getrandom"] }
+rand_chacha = "=0.3.1"
+zeroize = "=1.8.2"
+mpc-engine = { path = "crates/mpc-engine" }
+mpc-types = { path = "crates/mpc-types" }
+mpc-runtime = { path = "crates/mpc-runtime" }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"

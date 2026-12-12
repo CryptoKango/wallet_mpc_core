@@ -1,0 +1,21 @@
+# Local code graph and machine-specific Codex configuration
+/.tokensave/
+/.codex/config.toml
+
+# Rust/build output
+/target/
+/dist/
+/fuzz/target/
+/fuzz/artifacts/
+
+# Local runtime data; only synthetic fixtures belong in tests/
+/local-data/
+.env
+.env.*
+!.env.example
+.DS_Store
+
+# Keep docs/, .agents/skills/ and Cargo.lock versionable.
+
+# Dart package resolution cache
+.dart_tool/

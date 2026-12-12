@@ -1,0 +1,4 @@
+interface:
+  display_name: "MPC 代码定位"
+  short_description: "定位 MPC 模块、符号及依赖关系，优先查询本项目 TokenSave 索引"
+  default_prompt: "使用 $mpc-code-locate 定位本项目相关模块及调用关系。"

@@ -1,0 +1,4 @@
+interface:
+  display_name: "MPC 平台构建"
+  short_description: "构建并验证 RV1106 与移动端 Rust 产物，检查工具链和链接兼容"
+  default_prompt: "使用 $mpc-platform-build 构建指定平台产物并核对链接及运行证据。"

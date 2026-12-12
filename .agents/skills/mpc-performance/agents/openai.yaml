@@ -1,0 +1,4 @@
+interface:
+  display_name: "MPC 性能优化"
+  short_description: "建立 MPC 性能基线，定位耗时与内存瓶颈并验证优化及安全回归"
+  default_prompt: "使用 $mpc-performance 分析当前 MPC 性能瓶颈，在不削弱安全语义的前提下优化并验证收益。"

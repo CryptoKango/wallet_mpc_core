@@ -1,0 +1,4 @@
+interface:
+  display_name: "MPC 核心开发"
+  short_description: "开发 Rust MPC 核心与协议状态机，遵守两方门限和秘密处理边界"
+  default_prompt: "使用 $mpc-core-dev 实现本次 MPC 核心需求并验证相关行为。"

@@ -1,0 +1,4 @@
+interface:
+  display_name: "MPC 协议与 FFI"
+  short_description: "定义和实现 MPC 字节协议及 C ABI，校验生命周期与跨平台兼容"
+  default_prompt: "使用 $mpc-protocol-ffi 实现并验证本次协议或 C ABI 变更。"

@@ -1,0 +1,28 @@
+[package]
+name = "mpc-crypto"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+chacha20poly1305.workspace = true
+thiserror.workspace = true
+
+mpc-types.workspace = true
+frost-ed25519.workspace = true
+rand_core.workspace = true
+zeroize.workspace = true
+frost-secp256k1-tr.workspace = true
+frost-core.workspace = true
+
+sl-dkls23 = { workspace = true, optional = true }
+sl-mpc-mate = { workspace = true, optional = true }
+k256 = { workspace = true, optional = true }
+ed25519-dalek = { workspace = true, optional = true }
+
+[features]
+dkls23 = ["dep:sl-dkls23", "dep:sl-mpc-mate", "dep:k256", "dep:ed25519-dalek"]
