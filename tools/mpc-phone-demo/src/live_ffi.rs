@@ -15,6 +15,48 @@ static SESSION: Mutex<Option<(u64, Live)>> = Mutex::new(None);
 static NEXT: AtomicU64 = AtomicU64::new(1);
 const CAP: u32 = 8192;
 
+/// Read only B's full native package in a newly created temporary demo group.
+/// handle identifies the live session, profile is 1..6, epoch is the expected active generation.
+/// For out=NULL and cap=0 return required byte length. Otherwise copy all bytes into out.
+/// Returns -1 for invalid inputs, stale sessions/epochs or insufficient capacity, -2 if disabled.
+/// No bytes are written on error. Caller must wipe its output buffer after viewing.
+/// # Safety
+/// A non-null out must be exclusively writable for cap bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cndt_demo_phone_package(
+    handle: u64,
+    profile: u8,
+    epoch: u64,
+    out: *mut u8,
+    cap: u32,
+) -> i32 {
+    #[cfg(not(feature = "demo-share-view"))]
+    {
+        let _ = (handle, profile, epoch, out, cap);
+        -2
+    }
+    #[cfg(feature = "demo-share-view")]
+    {
+        std::panic::catch_unwind(|| {
+            let session = SESSION.try_lock().ok()?;
+            let (_, live) = session.as_ref().filter(|(id, _)| *id == handle)?;
+            let bytes = live.phone_package(profile, epoch).ok()?;
+            let len = i32::try_from(bytes.len()).ok()?;
+            if out.is_null() {
+                return (cap == 0).then_some(len);
+            }
+            if (cap as usize) < bytes.len() {
+                return None;
+            }
+            unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len()) };
+            Some(len)
+        })
+        .ok()
+        .flatten()
+        .unwrap_or(-1)
+    }
+}
+
 /// Fill caller-owned out with f's UTF-8 JSON. Returns the byte count without NUL,
 /// or -1 for invalid capacity. Successful replies are bounded before crossing the ABI.
 /// # Safety

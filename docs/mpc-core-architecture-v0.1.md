@@ -1,6 +1,6 @@
 # CNDT MPC 核心分层架构与技术选型 v0.1
 
-截至 2026-12-11，五链 Rust 核心与 macOS ARM64 主机 SDK 已按约定范围完成验收。手机与 RV1106 的产品交付仍有待完成项。第 3 节对照现有实现与目标结构，第 10 节列出各项验收状态。主机 API 以[主机 SDK 接入契约](host-sdk.md)为准，工程规则见 [AGENTS.md](../AGENTS.md)。
+截至 2026-12-13，五链 Rust 核心与 macOS ARM64 主机 SDK 已按约定范围完成验收。手机与 RV1106 的产品交付仍有待完成项。第 3 节对照现有实现与目标结构，第 10 节列出各项验收状态。主机 API 以[主机 SDK 接入契约](host-sdk.md)为准，工程规则见 [AGENTS.md](../AGENTS.md)。
 
 Rust MPC 核心位于独立仓库 `cndt-mpc-core`。手机和 U盾共用协议引擎与密码学适配，分别构建平台产物。`cndt_client` 保留 Flutter 业务编排、设备连接和 SDK 调用适配，不复制 Rust 源码或引入第二套密码学实现。
 
@@ -98,7 +98,9 @@ cndt-mpc-core/
 
 **已实现的主机调用路径**
 
-C 调用方使用 `cndt_host_call` 提交命令、用 `cndt_host_read` 读取结果。`mpc-host-ffi` 解码后调用 Rust 的 `Wallet` 方法。创建、提交和签名由 `wallet.rs` 编排，R1 由 `recovery.rs` 编排，二者通过 `backend.rs` 按 profile 选择套件。本机 Unix 流负责双端交换，`store.rs` 负责每个端点和密钥组的落盘。读线程监听协议流和本地取消通道，操作结束时可退出未完成的读取。[C 命令分发](../crates/mpc-host-ffi/src/command.rs) · [钱包](../crates/mpc-host-sdk/src/wallet.rs) · [恢复](../crates/mpc-host-sdk/src/recovery.rs) · [后端适配](../crates/mpc-host-sdk/src/backend.rs) · [可取消读取](../crates/mpc-host-sdk/src/transport/reader.rs)
+[创建](../crates/mpc-host-sdk/src/wallet/create.rs) · [提交](../crates/mpc-host-sdk/src/wallet/commit.rs) · [签名与对账](../crates/mpc-host-sdk/src/wallet/sign.rs) · [存储适配](../crates/mpc-host-sdk/src/store/filesystem.rs) · [验收记录](sdk-0.1.3-validation.md)
+
+C 调用方使用 `cndt_host_call` 提交命令、用 `cndt_host_read` 读取结果。`mpc-host-ffi` 解码后调用 Rust 的 `Wallet` 方法。`wallet.rs` 负责端点打开、状态读取和本机包解封。`wallet/` 分别维护 channel、create、backup、commit、sign、validate，R1 由 `recovery.rs` 编排。后端套件分发在 `backend.rs`，独立验签在 `backend/verify.rs`。本机 Unix 流负责双端交换，`store.rs` 管理已签名记录、v1 兼容读取和 v2 写入，`store/filesystem.rs` 实现目录句柄锚定存储。Rust 可通过 `Wallet::open_with_storage` 注入 `EndpointStorage`，跨重启防回滚依赖平台。读线程监听协议流和本地取消通道，操作结束时可退出未完成的读取。[C 命令分发](../crates/mpc-host-ffi/src/command.rs) · [钱包](../crates/mpc-host-sdk/src/wallet.rs) · [恢复](../crates/mpc-host-sdk/src/recovery.rs) · [后端适配](../crates/mpc-host-sdk/src/backend.rs) · [可取消读取](../crates/mpc-host-sdk/src/transport/reader.rs)
 
 **原规划与当前落点**
 
@@ -235,8 +237,8 @@ flowchart LR
 | --- | --- | --- |
 | RV1106 独立进程 | `armv7-unknown-linux-musleabihf`，`cndt-mpcd` | 第一条硬件联调路线；检查 ELF 确认为预期的静态产物 |
 | RV1106 C 库 | `armv7-unknown-linux-uclibceabihf`，`.a` 或 `.so` + `.h` | 按固件集成需求开启；匹配 Rockchip sysroot 和硬浮点 ABI |
-| Android 真机 | `aarch64-linux-android`，`libcndt_mpc.so` | Android NDK 构建并打包到客户端桥接包 |
-| iOS 真机 | `aarch64-apple-ios`，静态库及 XCFramework 包装 | 链入客户端；模拟器切片按开发机器补充 |
+| Android | `libcndt_mpc_host.so`，arm64-v8a、armeabi-v7a、x86_64 | [手机 SDK 脚本](mobile-sdk-build.md) 用 Android NDK 构建，按 jniLibs 目录分发 |
+| iOS | `CndtMpcHost.xcframework`，静态库 | iPhone arm64，模拟器 arm64 和 x86_64，使用与 Android 一致的 C ABI |
 | 开发测试 | Linux/macOS 主机，Windows 按原报告复现需要支持 | 两方模拟、C ABI 测试、性能记录 |
 | OP-TEE | 后续独立 TA 工具链与平台实现 | Linux ELF 或 `.so` 不能直接作为 TA 使用 |
 
@@ -301,14 +303,14 @@ SDK 版本、C ABI 版本、设备协议版本、密钥包格式版本与 keyEpo
 
 ## 10 第一阶段研发任务和验收
 
-下表保留初始路线。按 2026-12-11 核对的交付范围，各项进展如下。
+下表保留初始路线。按 2026-12-13 核对的交付范围，各项进展如下。
 
 | 对应任务 | 当前验收状态 |
 | --- | --- |
 | 1 仓库与契约 | 主机 workspace、Rust/C 接口及 macOS ARM64 SDK 包已落地。 |
 | 2 实验与引擎 | 已有两进程实验、消息顺序检查和主机故障注入用例。产品运行时与设备通道的端到端接入仍待实现。 |
 | 3 三套件 DKG 与签名 | 三种套件均有主机两方 DKG 与签名验证。本版本仍缺 RV1106 真机的分项耗时、峰值内存及消息大小验收。 |
-| 4 硬件与手机产物 | RV1106 常驻进程和 IPC、Android/iOS 可用签名 SDK、32 位硬件与 64 位手机跨端联调均待交付。 |
+| 4 硬件与手机产物 | 已交叉构建 ARMv7 musl 静态生命周期自测程序，ELF 检查通过，未上板。已提供 Linux uClibc 动态库及 Android、iOS 的打包脚本。RV1106 实际工具链构建、常驻进程和 IPC、手机真机签名、32 位硬件与 64 位手机跨端联调仍待验收。 |
 | 5 链能力 | 主机已覆盖 EVM、TRON、BTC ECDSA、BTC Taproot、SOL、SUI 六种签名配置。按已确认的分工，交易解析与签名输入构造归上层，链上交易验收由相应集成负责。 |
 | 6 准入、通道与备份 | 主机已验证签发许可、备份读回和双端提交。官方 App 身份证明的签发链路、设备认证加密通道、真实备份服务接入仍待产品集成。 |
 | 7 单端恢复 | Rust 和包外 C 程序均覆盖六种配置分别丢 A 或丢 B，刷新后复核组公钥并重新签名。真机掉电、防回滚和固件升级恢复仍待验证。 |

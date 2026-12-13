@@ -13,6 +13,21 @@ extern "C" {
 #endif // __cplusplus
 
 /*
+ Read only B's full native package in a newly created temporary demo group.
+ handle identifies the live session, profile is 1..6, epoch is the expected active generation.
+ For out=NULL and cap=0 return required byte length. Otherwise copy all bytes into out.
+ Returns -1 for invalid inputs, stale sessions/epochs or insufficient capacity, -2 if disabled.
+ No bytes are written on error. Caller must wipe its output buffer after viewing.
+ # Safety
+ A non-null out must be exclusively writable for cap bytes.
+ */
+int32_t cndt_demo_phone_package(uint64_t handle,
+                                uint8_t profile,
+                                uint64_t epoch,
+                                uint8_t *out,
+                                uint32_t cap);
+
+/*
  Open all six temporary groups. mode 0 simulates both endpoints, mode 1 uses USB.
  code is the numeric eight-digit pairing code (use 0 in local mode).
  root is the private parent directory; out receives UTF-8 JSON without a NUL.

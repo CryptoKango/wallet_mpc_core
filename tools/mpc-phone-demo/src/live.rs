@@ -27,6 +27,34 @@ fn timeout(s: &TcpStream) -> Result<(), String> {
 
 /// Start A locally for a simulation or connect to the independent hardware simulator.
 impl Live {
+    /// `id` 为 1..6 的配置，`epoch` 为页面核对过的代次。返回手机 B 当前已激活且校验通过的原生备份明文。
+    #[cfg(feature = "demo-share-view")]
+    pub(crate) fn phone_package(
+        &self,
+        id: u8,
+        epoch: u64,
+    ) -> Result<zeroize::Zeroizing<Vec<u8>>, String> {
+        let group = self
+            .groups
+            .get(usize::from(id.checked_sub(1).ok_or("未知配置")?))
+            .ok_or("未知配置")?;
+        let (stage, descriptor) = group.wallet.status().map_err(|e| e.to_string())?;
+        if stage != mpc_host_sdk::Stage::Active
+            || descriptor.profile as u8 != id
+            || descriptor.epoch != epoch
+        {
+            return Err("测试分片代次已变化".into());
+        }
+        let blob = group.wallet.backup().map_err(|e| e.to_string())?;
+        group
+            .wallet
+            .validate_backup(&blob, &group.credential)
+            .map_err(|e| e.to_string())?;
+        group
+            .credential
+            .view_demo_backup(&blob)
+            .map_err(|e| e.to_string())
+    }
     /// Create private directories under base. usb_mode selects paired device or
     /// local simulation; code is the pairing number. Returns the session and six public rows.
     pub fn open(base: &Path, usb_mode: bool, code: u32) -> Result<(Self, Value), String> {
@@ -135,6 +163,37 @@ pub(crate) fn error(message: String, closed: bool) -> Value {
 mod tests {
     use super::*;
 
+    /// Rebuild B's upstream objects from the displayed bytes and return the recovered group public key.
+    #[cfg(feature = "demo-share-view")]
+    fn restored_public(id: u8, raw: &[u8]) -> Vec<u8> {
+        use k256::elliptic_curve::group::GroupEncoding;
+        fn frost_public<C: frost_core::Ciphersuite>(raw: &[u8]) -> Vec<u8> {
+            use frost_core::keys::{KeyPackage, PublicKeyPackage, VerifyingShare};
+            let len = u32::from_be_bytes(raw[..4].try_into().unwrap()) as usize;
+            let local = KeyPackage::<C>::deserialize(&raw[4..4 + len]).unwrap();
+            let public = PublicKeyPackage::<C>::deserialize(&raw[4 + len..]).unwrap();
+            assert!(local.identifier() == &2u16.try_into().unwrap());
+            assert!(
+                Some(&VerifyingShare::from(*local.signing_share()))
+                    == public.verifying_shares().get(local.identifier())
+            );
+            assert!(local.verifying_key() == public.verifying_key());
+            public.verifying_key().serialize().unwrap()
+        }
+        match id {
+            1..=3 => {
+                let share = sl_dkls23::keygen::Keyshare::from_bytes(raw).unwrap();
+                assert!(share.party_id == 1 && share.threshold == 2);
+                assert!(
+                    k256::ProjectivePoint::GENERATOR * share.s_i() == share.big_s(share.party_id)
+                );
+                share.public_key().to_bytes().to_vec()
+            }
+            4 => frost_public::<frost_secp256k1_tr::Secp256K1Sha256TR>(raw),
+            _ => frost_public::<frost_ed25519::Ed25519Sha512>(raw),
+        }
+    }
+
     #[test]
     fn six_groups_keep_their_keys_across_both_replacements() {
         let parent = tempfile::tempdir().unwrap();
@@ -142,10 +201,41 @@ mod tests {
         for id in 1..=6 {
             assert!(live.command(id, 7).is_err());
             let original = &rows[id as usize - 1];
+            let initial = live.command(id, 2).unwrap();
+            let mut generation = initial["generationId"].clone();
             for op in [1, 2, 3, 4, 5, 6, 7, 8, 9, 2, 3, 6, 10, 5, 6, 7, 8, 11] {
                 let row = live.command(id, op).unwrap();
                 assert_eq!(row["address"], original["address"]);
                 assert_eq!(row["publicKey"], original["publicKey"]);
+                if matches!(op, 1..=3 | 9 | 10) {
+                    assert_eq!(row["shareRole"], "B");
+                    assert_eq!(row["groupId"], initial["groupId"]);
+                    for key in ["groupId", "generationId", "ownerPublicKey"] {
+                        assert_eq!(hex::decode(row[key].as_str().unwrap()).unwrap().len(), 32);
+                    }
+                    assert_eq!(
+                        row["ownerPublicKey"] == initial["ownerPublicKey"],
+                        row["epoch"] != 3
+                    );
+                    if op == 9 || op == 10 {
+                        assert_ne!(row["generationId"], generation);
+                        generation = row["generationId"].clone();
+                    }
+                    assert_eq!(row["generationId"], generation);
+                }
+                if op == 2 || op == 3 {
+                    assert_eq!(row["shareCheck"], if op == 2 { "local" } else { "pair" });
+                }
+                #[cfg(feature = "demo-share-view")]
+                if matches!(op, 2 | 9 | 10) {
+                    let epoch = row["epoch"].as_u64().unwrap();
+                    assert!(live.phone_package(id, epoch - 1).is_err());
+                    let raw = live.phone_package(id, epoch).unwrap();
+                    assert_eq!(
+                        hex::encode(restored_public(id, &raw)),
+                        original["publicKey"]
+                    );
+                }
                 if op == 9 || op == 10 {
                     assert_eq!(row["epoch"], if op == 9 { 2 } else { 3 });
                     assert!(live.check(id, 8).is_err());

@@ -16,6 +16,7 @@ pub(crate) struct Slot {
 struct Handle {
     slot: Mutex<Slot>,
     logs: Diagnostics,
+    control: mpc_host_sdk::SessionControl,
 }
 static TABLE: LazyLock<Mutex<BTreeMap<u64, Arc<Handle>>>> = LazyLock::new(Default::default);
 static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -39,6 +40,7 @@ pub(crate) fn insert(wallet: Wallet) -> Result<u64, i32> {
     table.insert(
         id,
         Arc::new(Handle {
+            control: wallet.session_control(),
             logs: wallet.diagnostics(),
             slot: Mutex::new(Slot {
                 wallet: Some(wallet),
@@ -111,4 +113,14 @@ pub(crate) fn close(id: u64) -> Result<(), i32> {
     }
     table.remove(&id);
     Ok(())
+}
+
+/// id（u64）为本地句柄。返回可独立于工作锁使用的 SessionControl，失效句柄返回 INVALID。
+pub(crate) fn control(id: u64) -> Result<mpc_host_sdk::SessionControl, i32> {
+    TABLE
+        .lock()
+        .map_err(|_| STATE)?
+        .get(&id)
+        .map(|h| h.control.clone())
+        .ok_or(INVALID)
 }

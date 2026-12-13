@@ -1,6 +1,21 @@
 //! Direct push relay for a single inherited two-party socket. A reader thread
 //! drains large simultaneous sends. Each peer has a dedicated protocol executor.
+mod control;
 mod reader;
+pub use control::SessionControl;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+use zeroize::Zeroizing;
+
+/// deadline（Instant）为本次会话的单调截止时刻。返回剩余等待时间（不超过空闲超时）或 TimedOut。
+fn remaining(deadline: Instant) -> io::Result<Duration> {
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        return Err(io::ErrorKind::TimedOut.into());
+    }
+    Ok(left.min(IO_TIMEOUT))
+}
+
 use crate::diagnostics::{Method, Phase, Trace};
 use reader::{FrameReader, IO_TIMEOUT};
 use sl_mpc_mate::{
@@ -21,10 +36,17 @@ const MAX_FRAME: usize = 512 * 1024;
 const MAX_TOTAL: usize = 4 * 1024 * 1024;
 const MAX_FRAMES: usize = 128;
 
+#[derive(Debug, thiserror::Error)]
+#[error("local cancel")]
+pub(crate) struct Cancelled;
+
 pub struct Pipe {
     trace: Option<Trace>,
     socket: UnixStream,
-    inbox: Receiver<Vec<u8>>,
+    inbox: Receiver<io::Result<Zeroizing<Vec<u8>>>>,
+    deadline: Instant,
+    registration: control::Registration,
+    last_io: Option<io::ErrorKind>,
     reader: Option<thread::JoinHandle<()>>,
     cancel_reader: Option<UnixStream>,
     pub sent: usize,
@@ -32,6 +54,38 @@ pub struct Pipe {
 }
 
 impl Pipe {
+    /// &self 为当前流。返回剩余可等待时长，已取消或达到截止时间返回错误。
+    fn check(&self) -> io::Result<Duration> {
+        if self.registration.cancelled.load(Ordering::Acquire) {
+            return Err(io::Error::new(io::ErrorKind::ConnectionAborted, Cancelled));
+        }
+        remaining(self.deadline)
+    }
+    /// &mut self 为当前流，bytes（&[u8]）为待发送片段。返回完整写入结果，每次部分写后重算截止时间。
+    fn write_bytes(&mut self, mut bytes: &[u8]) -> io::Result<()> {
+        while !bytes.is_empty() {
+            self.socket.set_write_timeout(Some(self.check()?))?;
+            let wrote = self.socket.write(bytes);
+            self.check()?;
+            let n = wrote?;
+            if n == 0 {
+                return Err(io::ErrorKind::WriteZero.into());
+            }
+            bytes = &bytes[n..];
+        }
+        Ok(())
+    }
+    /// &self 为 DKLs 流。恢复被上游流接口折叠的传输错误，无传输错误时返回协议错误。
+    pub(crate) fn backend_error(&self) -> crate::Error {
+        if self.registration.cancelled.load(Ordering::Acquire) {
+            return crate::Error::Cancelled;
+        }
+        match self.last_io {
+            Some(kind) => io::Error::from(kind).into(),
+            None => crate::Error::Protocol,
+        }
+    }
+
     /// 设置收发超时并启动有界读线程，允许双方同时发送较大的帧。
     ///
     /// # 入参
@@ -42,35 +96,57 @@ impl Pipe {
     ///
     /// `io::Result<Self>`。成功返回使用给定套接字的传输实例；套接字设置或初始化失败返回 IO 错误。
     pub fn new(socket: UnixStream) -> io::Result<Self> {
-        socket.set_write_timeout(Some(IO_TIMEOUT))?;
+        Self::controlled(socket, &SessionControl::default(), Duration::from_secs(300))
+    }
+    /// socket（UnixStream）为独占流，control（&SessionControl）接收取消，timeout（Duration）限制总通信时间。
+    /// 返回读线程及收发端，注册、超时参数或系统错误由 io::Result 返回。
+    pub(crate) fn controlled(
+        socket: UnixStream,
+        control: &SessionControl,
+        timeout: Duration,
+    ) -> io::Result<Self> {
+        let deadline = Instant::now()
+            .checked_add(timeout)
+            .ok_or(io::ErrorKind::InvalidInput)?;
+        let registration = control.register(&socket)?;
         let (cancel_reader, cancelled) = UnixStream::pair()?;
         let mut input = FrameReader {
+            deadline,
             data: socket.try_clone()?,
             cancelled,
         };
         let (sender, inbox) = mpsc::sync_channel(16);
         let reader = thread::Builder::new()
-            .name("dkls-lab-reader".into())
+            .name("mpc-reader".into())
             .spawn(move || {
                 let mut budget = MAX_TOTAL;
                 for _ in 0..MAX_FRAMES {
                     let mut header = [0u8; 4];
-                    if input.read_exact(&mut header).is_err() {
+                    if let Err(e) = input.read_exact(&mut header) {
+                        let _ = sender.try_send(Err(e));
                         break;
                     }
                     let len = u32::from_be_bytes(header) as usize;
                     if !(1..=MAX_FRAME.min(budget)).contains(&len) {
+                        let _ = sender.try_send(Err(io::ErrorKind::InvalidData.into()));
                         break;
                     }
                     budget -= len;
-                    let mut frame = vec![0; len];
-                    if input.read_exact(&mut frame).is_err() || sender.try_send(frame).is_err() {
+                    let mut frame = Zeroizing::new(vec![0; len]);
+                    if let Err(e) = input.read_exact(&mut frame) {
+                        let _ = sender.try_send(Err(e));
+                        break;
+                    }
+                    if sender.try_send(Ok(frame)).is_err() {
                         break;
                     }
                 }
             })?;
         Ok(Self {
             trace: None,
+            deadline,
+            registration,
+            last_io: None,
             socket,
             inbox,
             reader: Some(reader),
@@ -141,10 +217,14 @@ impl Pipe {
     ///
     /// `io::Result<Vec<u8>>`。成功返回接收到的完整载荷；连接结束、读取或帧校验失败时返回 IO 错误。
     fn receive(&mut self) -> io::Result<Vec<u8>> {
-        let frame = self
+        self.check()?;
+        let result = self
             .inbox
             .recv()
-            .map_err(|_| io::Error::other("peer disconnected"))?;
+            .unwrap_or_else(|_| Err(io::Error::other("peer disconnected")));
+        self.check()?;
+        let mut guarded = result?;
+        let frame = std::mem::take(&mut *guarded);
         if let Some(trace) = &self.trace {
             trace.step(Phase::FrameReceived {
                 bytes: frame.len() as u32,
@@ -165,10 +245,10 @@ impl Pipe {
     /// `io::Result<()>`。完整写入返回 Ok(())；写入失败返回 IO 错误。
     fn send(&mut self, bytes: &[u8]) -> io::Result<()> {
         if !(1..=MAX_FRAME).contains(&bytes.len()) {
-            return Err(io::Error::other("DKLs lab frame length"));
+            return Err(io::ErrorKind::InvalidData.into());
         }
-        self.socket.write_all(&(bytes.len() as u32).to_be_bytes())?;
-        self.socket.write_all(bytes)?;
+        self.write_bytes(&(bytes.len() as u32).to_be_bytes())?;
+        self.write_bytes(bytes)?;
         if let Some(trace) = &self.trace {
             trace.step(Phase::FrameSent {
                 bytes: bytes.len() as u32,
@@ -206,7 +286,7 @@ impl Pipe {
     /// `io::Result<()>`。对端公开数据逐字节一致返回 Ok(())；收发失败或内容不一致返回 IO 错误。
     pub fn agree(&mut self, public: &[u8]) -> io::Result<()> {
         if self.exchange(public)?.as_slice() != public {
-            return Err(io::Error::other("peer public result mismatch"));
+            return Err(io::ErrorKind::InvalidData.into());
         }
         Ok(())
     }
@@ -244,7 +324,11 @@ impl Stream for Pipe {
     ///
     /// `Poll<Option<Self::Item>>`。同步等待接收队列，返回 Ready(Some(帧))；断连时返回 Ready(None)。
     fn poll_next(mut self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        Poll::Ready(self.receive().ok())
+        Poll::Ready(
+            self.receive()
+                .map_err(|e| self.last_io = Some(e.kind()))
+                .ok(),
+        )
     }
 }
 
@@ -274,7 +358,10 @@ impl Sink<Vec<u8>> for Pipe {
     ///
     /// `Result<(), Self::Error>`。已接收待发帧时返回 Ok(())；传输或会话失败返回发送错误。
     fn start_send(mut self: Pin<&mut Self>, item: Vec<u8>) -> Result<(), Self::Error> {
-        self.send(&item).map_err(|_| MessageSendError)
+        self.send(&item).map_err(|e| {
+            self.last_io = Some(e.kind());
+            MessageSendError
+        })
     }
     /// 同步发送已完成写入，调用此方法无需另行冲刷用户态缓冲。
     ///

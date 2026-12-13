@@ -13,6 +13,9 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+#[path = "cases/faults.rs"]
+mod faults;
+
 struct Sandbox(PathBuf);
 impl Sandbox {
     /// 为两个测试端点建立独立的临时目录。
@@ -626,7 +629,7 @@ fn interrupt_result(a: &mut Wallet, b: &mut Wallet, b_path: &Path, msg: &[u8]) {
             true
         },
     );
-    assert!(x.is_err() && matches!(y, Err(Error::Io(_))));
+    assert!(x.is_err() && matches!(y, Err(Error::Storage(_))));
     fs::remove_dir(fault).unwrap();
     assert!(matches!(
         b.sign(UnixStream::pair().unwrap().0, 1, 1, msg, [7; 32]),

@@ -8,11 +8,15 @@ publish.workspace = true
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+[features]
+demo-share-view = ["dep:mpc-crypto", "mpc-crypto/demo-share-view"]
+
 [lints]
 workspace = true
 
 [target.'cfg(unix)'.dependencies]
 mpc-host-sdk.workspace = true
+mpc-crypto = { workspace = true, optional = true }
 bitcoin.workspace = true
 ed25519-dalek.workspace = true
 rand_core.workspace = true
@@ -22,3 +26,10 @@ hex = "=0.4.3"
 serde_json.workspace = true
 zeroize.workspace = true
 tempfile.workspace = true
+
+[dev-dependencies]
+sl-dkls23.workspace = true
+k256.workspace = true
+frost-core.workspace = true
+frost-ed25519.workspace = true
+frost-secp256k1-tr.workspace = true

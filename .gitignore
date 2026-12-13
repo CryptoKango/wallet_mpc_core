@@ -19,3 +19,6 @@
 
 # Dart package resolution cache
 .dart_tool/
+
+# Python build helpers and tests
+__pycache__/

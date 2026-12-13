@@ -32,6 +32,16 @@
 
 #define CNDT_HOST_ENTROPY 11
 
+#define CNDT_HOST_DEVICE_KEY 12
+
+#define CNDT_HOST_STORAGE 13
+
+#define CNDT_HOST_PENDING 14
+
+#define CNDT_HOST_TIMEOUT 15
+
+#define CNDT_HOST_CANCELLED 16
+
 #define CNDT_HOST_CHALLENGE 1
 
 #define CNDT_HOST_CREATE 2
@@ -57,6 +67,26 @@
 #define CNDT_HOST_VALIDATE_PAIR 12
 
 #define CNDT_HOST_VALIDATE_BACKUP 13
+
+#define CNDT_HOST_RECOVERY_ID 14
+
+#define CNDT_HOST_REPLACE_RECOVERY 15
+
+#define CNDT_HOST_SIGN_STATUS 16
+
+#define CNDT_HOST_ABANDON_SIGN 17
+
+#define CNDT_HOST_ABORT_CREATION 18
+
+#define CNDT_HOST_STAGE_ABORTED 5
+
+#define CNDT_HOST_SIGN_RESERVED 1
+
+#define CNDT_HOST_SIGN_STORED 2
+
+#define CNDT_HOST_SIGN_COMPLETED 3
+
+#define CNDT_HOST_SIGN_ABANDONED 4
 
 #define CNDT_HOST_PROFILE_EVM 1
 
@@ -230,6 +260,22 @@ int32_t cndt_host_verify(uint8_t p,
                          const uint8_t *message,
                          uint32_t msg_len,
                          const uint8_t *signature);
+
+/*
+ 无入参。返回以 NUL 结尾的 SDK 发布版本。指针为动态库静态只读内存，卸载前有效，禁止释放。
+ */
+const char *cndt_host_sdk_version(void);
+
+/*
+ handle（u64）为本地端点，millis（u32）为非零总通信时限毫秒。返回 OK 或参数、句柄、忙错误。
+ */
+int32_t cndt_host_set_timeout_ms(uint64_t handle,
+                                 uint32_t millis);
+
+/*
+ handle（u64）为正在通信的端点。返回 OK 表示已发出中断，未在通信返回 STATE，完成结果以工作线程为准。
+ */
+int32_t cndt_host_cancel(uint64_t handle);
 
 /*
  Enable endpoint diagnostics. OFF clears queued records. Each newly opened endpoint starts OFF.

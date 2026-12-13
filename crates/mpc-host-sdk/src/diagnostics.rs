@@ -96,6 +96,11 @@ impl Trace {
                 Error::Backup => Failure::Backup,
                 Error::Io(_) => Failure::Io,
                 Error::Entropy => Failure::Entropy,
+                Error::Timeout => Failure::Timeout,
+                Error::Cancelled => Failure::Cancelled,
+                Error::Pending => Failure::Pending,
+                Error::DeviceKey => Failure::DeviceKey,
+                Error::Storage(_) => Failure::Storage,
             }),
         };
         self.step(phase);

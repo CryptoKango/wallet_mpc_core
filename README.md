@@ -6,6 +6,14 @@
 
 ## 主机 SDK 接入与验收
 
+**0.1.3 需要双端同步升级。** 本版保留 C ABI 1，更新会话认证域和本地签名记录格式。请在升级前处理未决操作。详见[升级与故障处理](docs/host-sdk.md#013-升级注意事项)和[整改及验收记录](docs/sdk-0.1.3-validation.md)。Rust 通过 `mpc_host_sdk::SDK_VERSION` 查询发布版本，C 通过 `cndt_host_sdk_version()` 查询。
+
+U 盾固件工程师请从 [RV1106 U 盾固件接入指南](docs/rv1106-firmware-integration.md) 开始，按板端资源、字节收发、SDK 调用和实机验收顺序对接。同进程接入可先执行 `./scripts/build-rv1106-so.py --check`，详见 [RV1106 动态库构建与加载验证](docs/rv1106-so-build.md)。
+
+SDK 发布版本取自根 `Cargo.toml` 的 `[workspace.package].version`。完成一批源码修改后运行 `./scripts/sdk-version.py`，脚本将补丁号加 1，并同步 Cargo 锁文件和源码摘要。运行 `./scripts/sdk-version.py --check` 可核对并打印当前版本，发现待递增的修改时以非零状态退出。
+
+版本检查覆盖核心 crates 与 Flutter 原生桥接的 Rust 源码、构建入口和清单，以及依赖锁文件（忽略工作区自身版本字段）、工具链声明、公开 C 头文件和 Dart 库绑定。纯文档修改和重复打包沿用原版本。主机和手机打包脚本均自动执行同步，主机包文件名包含版本，手机联调包的每个目标目录提供 `SDK_VERSION`。直接使用 Cargo 开发时，在这一批修改完成后执行同步命令。
+
 Rust 调用方使用 `mpc_host_sdk::Wallet`，C 调用方包含 `cndt_mpc_host.h`。硬件 A 和手机 B 各自在宿主指定的私有目录执行同一个 `Wallet::create()`，由已签名的 `Permit.profile` 选择链。一次创建一组。收齐两端的公开描述符后，宿主分别备份、读回密文，再由双方调用 `commit()` 激活。[主机 SDK 接入文档](docs/host-sdk.md) · [C 头文件](include/cndt_mpc_host.h)
 
 | 要验证的内容 | 入口 |
@@ -14,9 +22,19 @@ Rust 调用方使用 `mpc_host_sdk::Wallet`，C 调用方包含 `cndt_mpc_host.h
 | 外部 C 程序接入 | 用 `scripts/package-host-sdk.sh` 构建，解包后执行 `sh examples/check_host.sh`，校验摘要并运行 12 个双进程场景 |
 | 双端 DKG 公开结果和收款地址 | 运行下节的实验，逐项对照 A、B 的公开结果 |
 
-2026-12-11 的 macOS ARM64 主机版验收已完成。RV1106 与 iOS/Android 真机、BLE/二维码链路和板端性能单独验收。[验收范围与复测命令](docs/host-sdk.md#构建与验收) · [实际目录与产品规划](docs/mpc-core-architecture-v0.1.md)
+2026-12-13 的 macOS ARM64 主机版验收已完成。ARMv7 musl 独立测试程序通过交叉构建与 ELF 检查。RV1106 与 iOS/Android 真机、BLE/二维码链路和板端性能单独验收。[验收范围与复测命令](docs/host-sdk.md#构建与验收) · [实际目录与产品规划](docs/mpc-core-architecture-v0.1.md)
 
 手机从本端组公钥计算地址，U 盾独立计算并在设备屏幕上显示，供用户在首次收款前核对。[从创建钱包到首次收款地址核对](docs/host-sdk.md#从创建钱包到首次收款地址核对)
+
+## 手机原生 SDK
+
+[Android 和 iOS 构建与接入](docs/mobile-sdk-build.md) 使用 `mpc-host-ffi` 和 `cndt_mpc_host.h`。Android 交付三个 ABI 的 `libcndt_mpc_host.so`，iOS 交付含真机、模拟器的静态 `CndtMpcHost.xcframework`。每个平台单独打包到 `dist/`。SDK 的原生调用与 Flutter 示例的接口不同，两种产物不可互换。
+
+```sh
+./scripts/build-mobile-sdk.py all --check
+./scripts/build-mobile-sdk.py all
+# 需要单独构建时，把 all 换成 android 或 ios
+```
 
 ## Flutter 示例的预编译产物
 
@@ -25,6 +43,10 @@ Flutter 联调桥接、地址编码、USB 传输与电脑模拟器的源码统�
 ```sh
 # 在本仓库运行，Mac 默认构建当前主机、三个 Android ABI、iPhone 及两种 iOS 模拟器架构
 ./scripts/package-phone-example.sh
+# 预检和按平台更新，桌面模拟端可用 host
+./scripts/package-phone-example.sh --check android ios
+./scripts/package-phone-example.sh android
+./scripts/package-phone-example.sh ios
 # 仅更新指定目标时可列出 Rust target
 ./scripts/package-phone-example.sh aarch64-linux-android
 # 复制到 Flutter 示例（目标路径可以不同）
@@ -36,6 +58,8 @@ rsync -a dist/mpc-phone-example/native/ ../mpc_phone_example/native/
 Flutter 联调 ABI 的 C 声明由 `./scripts/generate-phone-header.sh` 从 Rust 导出函数生成，保存为 `include/cndt_mpc_phone_demo.h`。构建机使用 cbindgen 0.29.2，可运行 `cargo install --locked --version 0.29.2 --root target/sdk-tools cbindgen` 安装。打包脚本会校验声明，并将其随库交付到 `native/include/`。复制后在 Flutter 示例根目录运行 `flutter pub get` 和 `dart run ffigen --config ffigen.yaml` 即可更新 Dart 绑定。
 
 ## 查看双方 DKG 的完整公开结果
+
+手机 B 的明文验收使用独立的联调构建。运行 `CNDT_DEMO_SHARE_VIEW=1 ./scripts/package-phone-example.sh`，只从 `dist/mpc-phone-example-inspection/native/` 同步该测试构建。每个目标目录的 `BUILD_PROFILE` 应为 `demo-share-view`，普通构建应为 `standard`。不要混合复制两套 ABI。同步完成后重新生成 Flutter 绑定，并以 `--debug --dart-define=CNDT_DEMO_SHARE_VIEW=true` 启动示例。新建测试组后点「查看分片信息」→「查看手机 B 恢复分片明文（仅测试）」。DKLs23 显示序列化的完整 Keyshare，FROST 显示本端 KeyPackage 及配套 PublicKeyPackage。正式 R1 仍按原备份密文摘要、恢复凭证和存活端授权导入。
 
 在 macOS 或 Linux 的仓库根目录运行以下测试。每种配置使用独立的临时钱包目录和 Unix 通道，在主机上分别模拟 U 盾 A 与手机 B，通过测试签发方验证创建许可。每端返回自己的公开组描述符，实验层分别编码地址并逐字段比较。测试还用固定公钥检查六种地址编码。
 

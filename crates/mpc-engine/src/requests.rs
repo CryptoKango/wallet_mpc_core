@@ -128,3 +128,28 @@ mod tests {
         ));
     }
 }
+
+/// 本代最近一次业务签名的持久阶段。已作废的请求号保持占用。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum SignPhase {
+    Reserved = 1,
+    Stored = 2,
+    Completed = 3,
+    Abandoned = 4,
+}
+impl SignPhase {
+    /// has_result（bool）表示已有验签结果，settled（bool）表示已确认结束。返回唯一对应的 SignPhase。
+    pub fn from_record(has_result: bool, settled: bool) -> Self {
+        match (has_result, settled) {
+            (false, false) => Self::Reserved,
+            (true, false) => Self::Stored,
+            (true, true) => Self::Completed,
+            (false, true) => Self::Abandoned,
+        }
+    }
+    /// self 为当前 SignPhase。返回是否允许用新请求号取代最近记录。
+    pub fn terminal(self) -> bool {
+        matches!(self, Self::Completed | Self::Abandoned)
+    }
+}

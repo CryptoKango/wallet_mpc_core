@@ -23,6 +23,11 @@ pub const CNDT_HOST_IO: i32 = 8;
 pub const CNDT_HOST_BUFFER: i32 = 9;
 pub const CNDT_HOST_PANIC: i32 = 10;
 pub const CNDT_HOST_ENTROPY: i32 = 11;
+pub const CNDT_HOST_DEVICE_KEY: i32 = 12;
+pub const CNDT_HOST_STORAGE: i32 = 13;
+pub const CNDT_HOST_PENDING: i32 = 14;
+pub const CNDT_HOST_TIMEOUT: i32 = 15;
+pub const CNDT_HOST_CANCELLED: i32 = 16;
 pub(crate) use CNDT_HOST_BUSY as BUSY;
 pub(crate) use CNDT_HOST_INVALID as INVALID;
 pub(crate) use CNDT_HOST_STATE as STATE;
@@ -46,6 +51,11 @@ fn status(e: Error) -> i32 {
         Error::Backup => CNDT_HOST_BACKUP_ERROR,
         Error::Io(_) => CNDT_HOST_IO,
         Error::Entropy => CNDT_HOST_ENTROPY,
+        Error::Timeout => CNDT_HOST_TIMEOUT,
+        Error::Cancelled => CNDT_HOST_CANCELLED,
+        Error::Pending => CNDT_HOST_PENDING,
+        Error::DeviceKey => CNDT_HOST_DEVICE_KEY,
+        Error::Storage(_) => CNDT_HOST_STORAGE,
     }
 }
 /// 捕获操作的错误和展开式 panic，转换为 C 状态码。
@@ -341,5 +351,38 @@ pub unsafe extern "C" fn cndt_host_verify(
             },
         )
         .map_err(status)
+    })
+}
+
+/// 无入参。返回以 NUL 结尾的 SDK 发布版本。指针为动态库静态只读内存，卸载前有效，禁止释放。
+#[unsafe(no_mangle)]
+pub extern "C" fn cndt_host_sdk_version() -> *const std::ffi::c_char {
+    concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr().cast()
+}
+/// handle（u64）为本地端点，millis（u32）为非零总通信时限毫秒。返回 OK 或参数、句柄、忙错误。
+#[unsafe(no_mangle)]
+pub extern "C" fn cndt_host_set_timeout_ms(handle: u64, millis: u32) -> i32 {
+    boundary(|| {
+        handles::with(handle, |slot| {
+            slot.wallet
+                .as_mut()
+                .ok_or(INVALID)?
+                .set_timeout_ms(millis)
+                .map_err(status)
+        })
+    })
+}
+/// handle（u64）为正在通信的端点。返回 OK 表示已发出中断，未在通信返回 STATE，完成结果以工作线程为准。
+#[unsafe(no_mangle)]
+pub extern "C" fn cndt_host_cancel(handle: u64) -> i32 {
+    boundary(|| {
+        if handles::control(handle)?
+            .cancel()
+            .map_err(|_| CNDT_HOST_IO)?
+        {
+            Ok(())
+        } else {
+            Err(STATE)
+        }
     })
 }

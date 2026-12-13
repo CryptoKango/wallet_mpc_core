@@ -13,6 +13,7 @@ use std::{
 pub(super) const IO_TIMEOUT: Duration = Duration::from_secs(45);
 
 pub(super) struct FrameReader {
+    pub(super) deadline: std::time::Instant,
     pub(super) data: UnixStream,
     pub(super) cancelled: UnixStream,
 }
@@ -34,11 +35,12 @@ impl Read for FrameReader {
             PollFd::new(&self.data, PollFlags::IN),
             PollFd::new(&self.cancelled, PollFlags::IN),
         ];
-        let timeout = Timespec {
-            tv_sec: IO_TIMEOUT.as_secs() as _,
-            tv_nsec: 0,
-        };
         loop {
+            let left = super::remaining(self.deadline)?;
+            let timeout = Timespec {
+                tv_sec: left.as_secs() as _,
+                tv_nsec: left.subsec_nanos() as _,
+            };
             if poll(&mut fds, Some(&timeout))? == 0 {
                 return Err(io::ErrorKind::TimedOut.into());
             }
@@ -74,7 +76,11 @@ mod tests {
         let (done, result) = mpsc::channel();
         thread::scope(|scope| {
             scope.spawn(move || {
-                let mut reader = FrameReader { data, cancelled };
+                let mut reader = FrameReader {
+                    data,
+                    cancelled,
+                    deadline: std::time::Instant::now() + IO_TIMEOUT,
+                };
                 reader.read_exact(&mut [0]).unwrap();
                 started.send(()).unwrap();
                 let error = reader.read_exact(&mut [0; 3]).unwrap_err();

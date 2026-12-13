@@ -188,6 +188,9 @@ static void sign_and_verify(uint64_t h,int fd,int reconcile_fd,uint64_t epoch,Bu
         EVP_MD_CTX_free(ctx);
         EVP_PKEY_free(pub);
     }
+    Buffer progress=query(h,CNDT_HOST_SIGN_STATUS,-1,request,8);
+    assert(progress.n==9 && progress.p[0]==CNDT_HOST_SIGN_COMPLETED && memcmp(progress.p+1,request+8,8)==0);
+    free(progress.p);
     Buffer reconciled=query(h,CNDT_HOST_RECONCILE_SIGN,reconcile_fd,request,n);
     assert(reconciled.n==sig.n && memcmp(reconciled.p,sig.p,sig.n)==0);
     free(reconciled.p);
@@ -207,6 +210,11 @@ static void run_role(const char *root,int role,int fds[CHANNEL_COUNT],byte profi
     int ctl=fds[CONTROL];
     char dir[4096]; assert(snprintf(dir,sizeof(dir),"%s/%d",root,role)<(int)sizeof(dir));
     uint64_t h=endpoint(dir,role,(byte)role,issuer);
+    assert(cndt_host_cancel(h)==CNDT_HOST_STATE);
+    assert(cndt_host_call(h,CNDT_HOST_ABORT_CREATION,-1,NULL,0)==CNDT_HOST_INVALID);
+    assert(cndt_host_call(h,CNDT_HOST_ABANDON_SIGN,-1,NULL,0)==CNDT_HOST_INVALID);
+    assert(cndt_host_set_timeout_ms(h,0)==CNDT_HOST_INVALID);
+    ok(cndt_host_set_timeout_ms(h,300000));
     Buffer hello=query(h,CNDT_HOST_CHALLENGE,-1,NULL,0); assert(hello.n==64);
     byte remote[64];send_all(ctl,hello.p,64);recv_all(ctl,remote,64);
     byte cmd[137+64+32]={0};cmd[0]=profile;
@@ -246,9 +254,20 @@ static void run_role(const char *root,int role,int fds[CHANNEL_COUNT],byte profi
     } else {
         byte auth[72];bytes64(auth,1);recv_all(ctl,auth+8,64);
         Buffer ticket=query(h,CNDT_HOST_AUTHORIZE_RECOVERY,-1,auth,sizeof(auth));
+        Buffer rid=query(h,CNDT_HOST_RECOVERY_ID,-1,NULL,0);
+        assert(rid.n==32);
+        byte replacement[104];
+        memcpy(replacement,auth,8);
+        memcpy(replacement+8,rid.p,32);
+        memcpy(replacement+40,auth+8,64);
+        Buffer repeat=query(h,CNDT_HOST_REPLACE_RECOVERY,-1,replacement,sizeof(replacement));
+        assert(repeat.n==ticket.n && memcmp(repeat.p,ticket.p,ticket.n)==0);
+        free(repeat.p);
+        free(rid.p);
         send_all(ctl,&ticket.n,sizeof(ticket.n));send_all(ctl,ticket.p,ticket.n);free(ticket.p);
     }
     free(backup.p);
+    assert(cndt_host_call(h,CNDT_HOST_ABORT_CREATION,-1,descriptor.p+41,32)==CNDT_HOST_STATE);
     Buffer next=query(h,CNDT_HOST_REFRESH_RECOVERY,fds[REFRESH],key,32);
     byte epoch[8];
     bytes64(epoch,2);
@@ -291,6 +310,7 @@ int main(int argc,char **argv) {
         return 1;
     }
     if(cndt_host_abi_version()!=1)return 1;
+    assert(strlen(cndt_host_sdk_version())>=5);
     int pipes[CHANNEL_COUNT][2];for(size_t i=0;i<CHANNEL_COUNT;i++)assert(socketpair(AF_UNIX,SOCK_STREAM,0,pipes[i])==0);
     pid_t pid=fork();assert(pid>=0);int idx=pid==0?1:0,fd[CHANNEL_COUNT];
     for(size_t i=0;i<CHANNEL_COUNT;i++){fd[i]=pipes[i][idx];close(pipes[i][1-idx]);}

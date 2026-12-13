@@ -88,6 +88,7 @@ impl Group {
                 if self.wallet.validate_share()? != d {
                     return Err("本地分片不匹配".into());
                 }
+                result["shareCheck"] = json!("local");
             }
             3 => {
                 let actual =
@@ -95,6 +96,7 @@ impl Group {
                 if actual != d {
                     return Err("联合分片不匹配".into());
                 }
+                result["shareCheck"] = json!("pair");
             }
             4 => {
                 let bytes = session::readback(&self.wallet, &self.credential, &path)?;
@@ -155,6 +157,15 @@ impl Group {
             _ => unreachable!(),
         }
         let (stage, d) = self.wallet.status()?;
+        if matches!(op, 1..=3 | 9 | 10) {
+            result["groupId"] = json!(hex::encode(d.group));
+            result["generationId"] = json!(hex::encode(d.generation));
+            result["shareRole"] = json!(match self.role {
+                Role::Hardware => "A",
+                Role::Phone => "B",
+            });
+            result["ownerPublicKey"] = json!(hex::encode(self.wallet.identity()));
+        }
         result["stage"] = json!(format!("{stage:?}"));
         result["epoch"] = json!(d.epoch);
         result["profile"] = json!(d.profile as u8);
@@ -167,7 +178,7 @@ impl Group {
     /// only after refreshing both shares, verifying the public key and committing.
     fn recover(&mut self, mut s: &TcpStream, old: &Descriptor, lost: Role) -> Result<()> {
         let next_epoch = old.epoch.checked_add(1).ok_or("epoch 溢出")?;
-        let fresh = WrappingKey::new(*session::secret()?);
+        let fresh = session::recovery_key(self.role)?;
         if self.role == lost {
             let (replacement, _) = session::endpoint(
                 &self.dir.join(format!("replacement-{next_epoch}")),

@@ -11,4 +11,4 @@ pub use inbox::{Delivery, ReceiveError, SessionInbox};
 pub use message::{Endpoint, Receipt, Role};
 
 mod requests;
-pub use requests::{RequestBook, RequestError, RequestStatus};
+pub use requests::{RequestBook, RequestError, RequestStatus, SignPhase};

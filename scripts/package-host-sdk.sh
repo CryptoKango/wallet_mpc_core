@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+version=$(./scripts/sdk-version.py)
 host=$(rustc -vV | sed -n 's/^host: //p')
 case "$host" in
   *-apple-darwin)
@@ -14,11 +15,15 @@ case "$host" in
 esac
 generator=${CBINDGEN:-target/sdk-tools/bin/cbindgen}
 test "$("$generator" --version)" = "cbindgen 0.29.2"
+features=$(cargo tree --locked --target "$host" -e normal,build,features -p mpc-host-ffi)
+if printf '%s\n' "$features" | grep -q demo-share-view; then
+    echo "Refusing to package inspection features in the host SDK" >&2
+    exit 1
+fi
 cargo build --release --locked --target "$host" -p mpc-host-ffi
 mkdir -p dist
 work=$(mktemp -d "${TMPDIR:-/tmp}/cndt-package.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
-version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)
 name="cndt-mpc-host-sdk-$version-$host"
 pkg="$work/$name"
 mkdir -p "$pkg/include" "$pkg/lib" "$pkg/rust" "$pkg/examples"
@@ -29,12 +34,19 @@ cp "$build_root/$host/release/libcndt_mpc_host.a" "$build_root/$host/release/lib
 if [ "$extension" = dylib ]; then
     otool -D "$pkg/lib/libcndt_mpc_host.dylib" | grep -qx '@rpath/libcndt_mpc_host.dylib'
 fi
-cp docs/host-sdk.md "$pkg/README.md"
+mkdir -p "$pkg/docs"
+sed -e 's|](../crates/|](rust/crates/|g' -e 's|](../include/|](include/|g' \
+    -e 's|](mpc-api-and-device-protocol-v0.1.md)|](docs/mpc-api-and-device-protocol-v0.1.md)|g' \
+    docs/host-sdk.md > "$pkg/README.md"
+sed -E -e 's@\]\(host-sdk\.md@](../README.md@g' \
+    -e 's@\[([^]]+)\]\((mpc-core-architecture-v0\.1\.md|mpc-wallet-technical-design-v0\.2\.md)\)@\1（源仓库 docs/\2）@g' \
+    docs/mpc-api-and-device-protocol-v0.1.md > "$pkg/docs/mpc-api-and-device-protocol-v0.1.md"
+printf "%s\n" "$version" > "$pkg/SDK_VERSION"
 cp tests/interop/host_lifecycle.c tests/interop/check_host.sh "$pkg/examples/"
 cp Cargo.toml Cargo.lock rust-toolchain.toml "$pkg/rust/"
 cp -R crates tools "$pkg/rust/"
 { rustc -vV; cargo -V; cc --version; if [ "$extension" = dylib ]; then sw_vers; xcrun --sdk macosx --show-sdk-version; echo "MACOSX_DEPLOYMENT_TARGET=$MACOSX_DEPLOYMENT_TARGET"; fi; file "$pkg/lib/libcndt_mpc_host.$extension" | sed 's|.*/||'; } > "$pkg/BUILD.txt"
-cargo tree --target "$host" --locked -p mpc-host-ffi -e normal,build,features > "$pkg/FEATURES.txt"
+printf '%s\n' "$features" > "$pkg/FEATURES.txt"
 cargo metadata --locked --format-version 1 --filter-platform "$host" > "$work/meta.json"
 python3 - "$work/meta.json" "$pkg" <<'PY'
 import hashlib, json, pathlib, shutil, sys

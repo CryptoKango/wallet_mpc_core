@@ -30,27 +30,67 @@ impl Wallet {
         replacement: [u8; 32],
         challenge: [u8; 32],
     ) -> Result<Ticket> {
+        self.issue_recovery(expected_epoch, None, replacement, challenge)
+    }
+    /// &self 为存活端。返回当前 Recovering 票据的 32 字节承诺，其他阶段或角色返回 State。
+    pub fn recovery_id(&self) -> Result<[u8; 32]> {
+        let s = self.state()?;
+        let rotation = s.rotation.ok_or(Error::State)?;
+        if s.stage != Stage::Recovering || rotation.ticket.lost == self.role {
+            return Err(Error::State);
+        }
+        rotation.ticket.commitment()
+    }
+    /// &mut self 为存活端。经本地再次审批后，以 expected_epoch（u64）及 current（原票据承诺 32 字节）
+    /// 作条件，将授权改为 replacement（新身份公钥 32 字节）、challenge（新挑战 32 字节）。
+    /// 返回稳定保存的新 Ticket，旧票据、已刷新或提交中均拒绝。
+    pub fn replace_recovery(
+        &mut self,
+        expected_epoch: u64,
+        current: [u8; 32],
+        replacement: [u8; 32],
+        challenge: [u8; 32],
+    ) -> Result<Ticket> {
+        self.issue_recovery(expected_epoch, Some(current), replacement, challenge)
+    }
+    /// &mut self 为存活端。核对 expected_epoch（u64）、current（可选 32 字节旧承诺）、
+    /// replacement 与 challenge（各 32 字节）。返回签名票据或阶段、身份、存储错误。
+    fn issue_recovery(
+        &mut self,
+        expected_epoch: u64,
+        current: Option<[u8; 32]>,
+        replacement: [u8; 32],
+        challenge: [u8; 32],
+    ) -> Result<Ticket> {
         let trace = self.trace(Operation::AuthorizeRecovery, None);
         trace.run(|| {
             let mut s = self.state()?;
             if s.descriptor.epoch != expected_epoch {
                 return Err(Error::State);
             }
+            self.check_device(&s)?;
             let previous_local = match s.stage {
                 Stage::Recovering => {
                     let rotation = s.rotation.take().ok_or(Error::State)?;
                     let previous = rotation.ticket;
-                    if previous.lost == self.role || previous.replacement != replacement {
+                    let previous_id = previous.commitment()?;
+                    if previous.lost == self.role
+                        || current.is_some_and(|id| id != previous_id)
+                        || (previous.replacement != replacement && current.is_none())
+                    {
                         return Err(Error::Conflict);
                     }
                     if previous.challenge == challenge {
-                        return Ok(previous);
+                        return if previous.replacement == replacement {
+                            Ok(previous)
+                        } else {
+                            Err(Error::Conflict)
+                        };
                     }
-                    // A restarted blank replacement has a new challenge. Only a fresh
-                    // local approval for that same identity may supersede its ticket.
+                    s.journal.revoked.push(previous_id);
                     rotation.previous_local
                 }
-                Stage::Active => std::mem::take(&mut s.local),
+                Stage::Active if current.is_none() => std::mem::take(&mut s.local),
                 _ => return Err(Error::State),
             };
             if s.descriptor.identities.contains(&replacement)
@@ -68,7 +108,11 @@ impl Wallet {
                 challenge,
                 signature: Vec::new(),
             };
-            t.signature = self.identity.sign(&t.commitment()?).to_bytes().to_vec();
+            let id = t.commitment()?;
+            if s.journal.revoked.contains(&id) {
+                return Err(Error::Conflict);
+            }
+            t.signature = self.identity.sign(&id).to_bytes().to_vec();
             s.stage = Stage::Recovering;
             s.rotation = Some(Rotation {
                 ticket: t.clone(),
@@ -147,9 +191,11 @@ impl Wallet {
                     previous_local: local,
                 }),
                 last: None,
+                journal: Default::default(),
             };
+            let next = random()?;
             self.store.write(&s, &self.identity, &trace)?;
-            self.challenge = random()?;
+            self.challenge = next;
             Ok(())
         })
     }

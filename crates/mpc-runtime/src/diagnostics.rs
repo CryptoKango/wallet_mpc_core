@@ -47,6 +47,8 @@ pub enum Operation {
     Backup,
     Sign,
     ReconcileSign,
+    AbandonSign,
+    AbortCreation,
     ValidateShare,
     ValidatePair,
     ValidateBackup,
@@ -65,6 +67,11 @@ pub enum Failure {
     Backup,
     Io,
     Entropy,
+    Timeout,
+    Cancelled,
+    Pending,
+    DeviceKey,
+    Storage,
 }
 
 /// Fixed source symbols that can appear in DEBUG records on either endpoint.

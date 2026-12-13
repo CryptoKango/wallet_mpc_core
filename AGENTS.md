@@ -8,6 +8,8 @@
 
 开始任务先区分“文档规划”“现有实现”和“已验证能力”。检查 `Cargo.toml`、实际目录和测试结果；只有文档时，不声称存在 Rust 模块、可运行 SDK 或已通过的构建。
 
+面向集成方的规范与流程图以正式 CNDT App、手机原生端和 U 盾受保护端为参与方。图中标出已实现的 SDK 方法，以及需要由 App 或固件实现的跨设备交互。联调示例的按钮、操作码和回执限于示例说明，主机测试结果放在验收记录中。
+
 按任务读取相关部分，不要求每次通读所有文档：
 
 - [分层架构与技术选型](docs/mpc-core-architecture-v0.1.md)：目录、模块职责、目标平台和交付路线。
@@ -107,6 +109,8 @@ tokensave tool search --args '{"query":"SessionEngine","limit":10}' --json
 6. `.tokensave` 是本地索引，不提交数据库；真实密钥与备份不得放入索引范围。实验仅用合成材料。
 
 ## 8 验证与交付
+
+每完成一批 SDK 源码修改，先运行 `./scripts/sdk-version.py`，再运行带 `--locked` 的验收命令。SDK 补丁版本每批递增 1，将 `Cargo.toml`、`Cargo.lock`、`sdk-version.json` 与源码一起提交。交付时运行 `./scripts/sdk-version.py --check` 核对。同批修改跨平台打包共用一个版本。ABI、设备协议与存储格式继续按各自的兼容性契约管理。
 
 仅文档或 skills 变更检查结构、引用和 skill 校验；没有 Cargo workspace 时不伪报 Rust 编译或测试通过。
 

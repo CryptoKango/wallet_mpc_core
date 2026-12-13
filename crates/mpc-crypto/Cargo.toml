@@ -25,4 +25,5 @@ k256 = { workspace = true, optional = true }
 ed25519-dalek = { workspace = true, optional = true }
 
 [features]
+demo-share-view = []
 dkls23 = ["dep:sl-dkls23", "dep:sl-mpc-mate", "dep:k256", "dep:ed25519-dalek"]

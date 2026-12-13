@@ -74,12 +74,38 @@ pub enum Error {
     Protocol,
     #[error("request conflict or stale request")]
     Conflict,
-    #[error("storage or transport failed: {0}")]
-    Io(#[from] std::io::Error),
+    #[error("signature reconciliation required")]
+    Pending,
+    #[error("device key or local package mismatch")]
+    DeviceKey,
+    #[error("endpoint storage failure")]
+    Storage(#[source] std::io::Error),
+    #[error("transport failed: {0}")]
+    Io(#[source] std::io::Error),
+    #[error("session timeout")]
+    Timeout,
+    #[error("session cancelled")]
+    Cancelled,
     #[error("system entropy unavailable")]
     Entropy,
     #[error("backup integrity or binding mismatch")]
     Backup,
+}
+impl From<std::io::Error> for Error {
+    /// e（std::io::Error）为协议连接异常。返回超时、连接中止或普通传输错误。
+    fn from(e: std::io::Error) -> Self {
+        match e.kind() {
+            std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => Self::Timeout,
+            std::io::ErrorKind::ConnectionAborted
+                if e.get_ref()
+                    .is_some_and(|v| v.is::<crate::transport::Cancelled>()) =>
+            {
+                Self::Cancelled
+            }
+            std::io::ErrorKind::InvalidData => Self::Protocol,
+            _ => Self::Io(e),
+        }
+    }
 }
 impl From<mpc_crypto::backup::Error> for Error {
     /// 区分备份认证失败与系统取熵失败。
@@ -293,4 +319,5 @@ pub enum Stage {
     Prepared,
     Active,
     Recovering,
+    Aborted,
 }

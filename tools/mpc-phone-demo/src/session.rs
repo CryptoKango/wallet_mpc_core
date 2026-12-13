@@ -34,7 +34,17 @@ pub(crate) fn endpoint(
         issuer,
     )
     .map_err(|_| "端点初始化失败")?;
-    Ok((wallet, WrappingKey::new(*secret()?)))
+    Ok((wallet, recovery_key(role)?))
+}
+
+/// `role` 为本端角色。返回新生成的恢复凭证；仅联调构建中的 B 可查看其新建备份。
+pub(crate) fn recovery_key(role: Role) -> Result<WrappingKey, &'static str> {
+    #[cfg(feature = "demo-share-view")]
+    if role == Role::Phone {
+        return WrappingKey::fresh_demo_view_key().map_err(|_| "系统熵不可用");
+    }
+    let _ = role;
+    Ok(WrappingKey::new(*secret()?))
 }
 
 pub(crate) fn readback(

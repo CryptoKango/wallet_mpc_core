@@ -19,6 +19,16 @@ pub const CNDT_HOST_REFRESH_RECOVERY: u32 = 10;
 pub const CNDT_HOST_RECONCILE_SIGN: u32 = 11;
 pub const CNDT_HOST_VALIDATE_PAIR: u32 = 12;
 pub const CNDT_HOST_VALIDATE_BACKUP: u32 = 13;
+pub const CNDT_HOST_RECOVERY_ID: u32 = 14;
+pub const CNDT_HOST_REPLACE_RECOVERY: u32 = 15;
+pub const CNDT_HOST_SIGN_STATUS: u32 = 16;
+pub const CNDT_HOST_ABANDON_SIGN: u32 = 17;
+pub const CNDT_HOST_ABORT_CREATION: u32 = 18;
+pub const CNDT_HOST_STAGE_ABORTED: u8 = 5;
+pub const CNDT_HOST_SIGN_RESERVED: u8 = 1;
+pub const CNDT_HOST_SIGN_STORED: u8 = 2;
+pub const CNDT_HOST_SIGN_COMPLETED: u8 = 3;
+pub const CNDT_HOST_SIGN_ABANDONED: u8 = 4;
 
 pub(crate) struct Reader<'a>(pub &'a [u8]);
 impl<'a> Reader<'a> {
@@ -209,6 +219,7 @@ pub(crate) fn execute(
                 Stage::Prepared => 2,
                 Stage::Active => 3,
                 Stage::Recovering => 4,
+                Stage::Aborted => CNDT_HOST_STAGE_ABORTED,
             }];
             out.extend(descriptor(&d));
             Ok(out)
@@ -226,11 +237,45 @@ pub(crate) fn execute(
             r.end()?;
             Ok(descriptor(&wallet.validate_share()?))
         }
-        CNDT_HOST_SIGN | CNDT_HOST_RECONCILE_SIGN => {
+        CNDT_HOST_RECOVERY_ID => {
+            r.end()?;
+            Ok(wallet.recovery_id()?.to_vec())
+        }
+        CNDT_HOST_REPLACE_RECOVERY => {
+            let epoch = r.u64()?;
+            let old = r.array()?;
+            let new = r.array()?;
+            let challenge = r.array()?;
+            r.end()?;
+            wallet
+                .replace_recovery(epoch, old, new, challenge)?
+                .to_bytes()
+        }
+        CNDT_HOST_ABORT_CREATION => {
+            let generation = r.array()?;
+            r.end()?;
+            wallet.abort_creation(generation)?;
+            Ok(Vec::new())
+        }
+        CNDT_HOST_SIGN_STATUS => {
+            let epoch = r.u64()?;
+            r.end()?;
+            let mut out = vec![0; 9];
+            if let Some((id, phase)) = wallet.sign_status(epoch)? {
+                out[0] = phase as u8;
+                out[1..].copy_from_slice(&id.to_be_bytes());
+            }
+            Ok(out)
+        }
+        CNDT_HOST_SIGN | CNDT_HOST_RECONCILE_SIGN | CNDT_HOST_ABANDON_SIGN => {
             let epoch = r.u64()?;
             let id = r.u64()?;
             let context = r.array()?;
             let pipe = channel(fd)?;
+            if op == CNDT_HOST_ABANDON_SIGN {
+                wallet.abandon_sign(pipe, epoch, id, r.0, context)?;
+                return Ok(Vec::new());
+            }
             let sig = if op == CNDT_HOST_SIGN {
                 wallet.sign(pipe, epoch, id, r.0, context)?
             } else {
