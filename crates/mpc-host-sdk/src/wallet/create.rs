@@ -1,4 +1,11 @@
-use super::*;
+use super::Wallet;
+use crate::backend::Key;
+use crate::diagnostics::{Method, Operation, Phase, Trace};
+use crate::store::State;
+use crate::types::{Descriptor, Error, Permit, Result, Stage, encode, hash, random};
+use mpc_crypto::backup::WrappingKey;
+use std::os::unix::net::UnixStream;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 impl Wallet {
     /// 验证候选包并分别生成设备密文和备份密文，交由调用方持久化。
@@ -14,7 +21,7 @@ impl Wallet {
     /// # 返回值
     ///
     /// `Result<State>`。成功返回含本机密文和备份密文的候选状态；包校验、公钥比对或封装失败时返回错误。
-    pub(crate) fn stage_key(
+    pub(super) fn stage_key(
         &self,
         d: Descriptor,
         k: &Key,

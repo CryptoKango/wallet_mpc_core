@@ -7,6 +7,8 @@ description: 设计或实现 cndt-mpc-core 的设备字节协议、本机 IPC、
 
 先读根目录 `AGENTS.md` 和 `docs/mpc-api-and-device-protocol-v0.1.md` 中受影响章节。逻辑 API、wire、IPC、C ABI 是不同契约；用户请求“byte 接口”不意味着发送 JSON 文本或结构体内存。
 
+Rust 的 `lib.rs` 与目录 `mod.rs` 只负责模块声明和显式再导出，函数、常量和类型放在具名模块。移动实现时保留既有调用路径，逐项比对 cbindgen 头文件和实际 C 导出，避免 `pub use …::*` 扩大接口。
+
 ## 先确定边界
 
 确认本次针对哪一种接口、谁调用谁、是否跨进程、输入来自哪一信任边界。已有明确契约直接实现；新协议设计可提出方案，但不能将待确认的命令码、安全 profile 或授权规则标成已冻结。

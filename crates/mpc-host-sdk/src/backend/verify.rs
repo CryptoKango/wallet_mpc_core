@@ -1,4 +1,6 @@
-use super::*;
+use crate::types::{Error, Profile, Result, Signature};
+use ed25519_dalek::VerifyingKey;
+use secp256k1::{Message, PublicKey, Secp256k1, schnorr};
 
 /// 按链配置校验输入长度与签名，ECDSA 同时核对恢复出的公钥。
 ///

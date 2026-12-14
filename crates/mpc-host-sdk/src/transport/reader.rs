@@ -7,10 +7,19 @@ use rustix::{
 use std::{
     io::{self, Read},
     os::unix::net::UnixStream,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
-pub(super) const IO_TIMEOUT: Duration = Duration::from_secs(45);
+/// deadline（Instant）为本次会话的单调截止时刻。返回剩余等待时间（不超过空闲超时）或 TimedOut。
+pub(super) fn remaining(deadline: Instant) -> io::Result<Duration> {
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        return Err(io::ErrorKind::TimedOut.into());
+    }
+    Ok(left.min(IO_TIMEOUT))
+}
+
+const IO_TIMEOUT: Duration = Duration::from_secs(45);
 
 pub(super) struct FrameReader {
     pub(super) deadline: std::time::Instant,
@@ -36,7 +45,7 @@ impl Read for FrameReader {
             PollFd::new(&self.cancelled, PollFlags::IN),
         ];
         loop {
-            let left = super::remaining(self.deadline)?;
+            let left = remaining(self.deadline)?;
             let timeout = Timespec {
                 tv_sec: left.as_secs() as _,
                 tv_nsec: left.subsec_nanos() as _,

@@ -177,7 +177,7 @@ sequenceDiagram
 | 挑战验签失败或签名摘要比对失败 | 本端 SDK 返回错误，App 报告校验失败。 |
 | 传输中断、超时或缺少对端完成结果 | App 标记本次校验未完成。恢复连接并核对目标组后，可发起新的校验，SDK 生成新的挑战。 |
 
-联合校验只读取钱包状态，成功或失败均不触发 DKG、分片刷新或业务签名重试。[SDK 联合校验](../crates/mpc-host-sdk/src/wallet/validate.rs) · [会话认证](../crates/mpc-host-sdk/src/wallet/channel.rs) · [签名后端与验签](../crates/mpc-host-sdk/src/backend.rs) · [摘要比对](../crates/mpc-host-sdk/src/transport.rs)
+联合校验只读取钱包状态，成功或失败均不触发 DKG、分片刷新或业务签名重试。[SDK 联合校验](../crates/mpc-host-sdk/src/wallet/validate.rs) · [会话认证](../crates/mpc-host-sdk/src/wallet/channel.rs) · [签名后端](../crates/mpc-host-sdk/src/backend/sign.rs) · [独立验签](../crates/mpc-host-sdk/src/backend/verify.rs) · [摘要比对](../crates/mpc-host-sdk/src/transport/pipe.rs)
 
 ## R1 单端恢复
 

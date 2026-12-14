@@ -100,15 +100,23 @@ cndt-mpc-core/
 
 [创建](../crates/mpc-host-sdk/src/wallet/create.rs) · [提交](../crates/mpc-host-sdk/src/wallet/commit.rs) · [签名与对账](../crates/mpc-host-sdk/src/wallet/sign.rs) · [存储适配](../crates/mpc-host-sdk/src/store/filesystem.rs) · [验收记录](sdk-0.1.3-validation.md)
 
-C 调用方使用 `cndt_host_call` 提交命令、用 `cndt_host_read` 读取结果。`mpc-host-ffi` 解码后调用 Rust 的 `Wallet` 方法。`wallet.rs` 负责端点打开、状态读取和本机包解封。`wallet/` 分别维护 channel、create、backup、commit、sign、validate，R1 由 `recovery.rs` 编排。后端套件分发在 `backend.rs`，独立验签在 `backend/verify.rs`。本机 Unix 流负责双端交换，`store.rs` 管理已签名记录、v1 兼容读取和 v2 写入，`store/filesystem.rs` 实现目录句柄锚定存储。Rust 可通过 `Wallet::open_with_storage` 注入 `EndpointStorage`，跨重启防回滚依赖平台。读线程监听协议流和本地取消通道，操作结束时可退出未完成的读取。[C 命令分发](../crates/mpc-host-ffi/src/command.rs) · [钱包](../crates/mpc-host-sdk/src/wallet.rs) · [恢复](../crates/mpc-host-sdk/src/recovery.rs) · [后端适配](../crates/mpc-host-sdk/src/backend.rs) · [可取消读取](../crates/mpc-host-sdk/src/transport/reader.rs)
+从 0.1.4 起，库入口 `lib.rs` 与目录入口 `mod.rs` 仅管理模块声明及显式导出。单一职责的叶子模块保留独立文件。详见 [工程约定](../AGENTS.md#5-rust-和平台工程)。
+
+| 调用阶段 | 入口和实现 |
+| --- | --- |
+| 本机 C 调用 | [命令分发](../crates/mpc-host-ffi/src/command.rs) 处理 `cndt_host_call` 提交的命令，通过 `cndt_host_read` 读取结果。 |
+| 钱包生命周期 | [wallet/mod.rs](../crates/mpc-host-sdk/src/wallet/mod.rs) 导出 `Wallet`。[端点](../crates/mpc-host-sdk/src/wallet/endpoint.rs) 负责打开、状态读取和本机包解封，[R1 恢复](../crates/mpc-host-sdk/src/wallet/recovery.rs) 独立编排。 |
+| 密码学适配 | [backend/mod.rs](../crates/mpc-host-sdk/src/backend/mod.rs) 管理密钥类型、DKG、签名、验签、备份和刷新。SDK 导出路径保持 `mpc_host_sdk::verify`。 |
+| 签名记录 | [存储](../crates/mpc-host-sdk/src/store/storage.rs) 兼容 v1 读取和 v2 写入。[文件系统](../crates/mpc-host-sdk/src/store/filesystem.rs) 通过目录句柄定位文件。`Wallet::open_with_storage` 可注入 `EndpointStorage`，跨重启防回滚由平台提供。 |
+| 双端通信 | [传输](../crates/mpc-host-sdk/src/transport/pipe.rs) 负责本机 Unix 流交换，[读取线程](../crates/mpc-host-sdk/src/transport/reader.rs) 同时监听协议流和取消通道。 |
 
 **原规划与当前落点**
 
 | 原规划目录 | 当前实现或文档位置 | 剩余工作 |
 | --- | --- | --- |
 | `contracts/` | [设备协议草案](mpc-api-and-device-protocol-v0.1.md)、[主机 SDK 字节契约](host-sdk.md)、[C 头文件](../include/) | 尚无独立契约目录；产品兼容矩阵与版本化存储格式仍需落实。 |
-| `crates/mpc-wire/` | [主机传输](../crates/mpc-host-sdk/src/transport.rs) 使用 Unix stream | 设备协议编解码、认证通道及分块重组待实现。 |
-| `crates/mpc-platform/`、`apps/mpcd/` | [主机存储](../crates/mpc-host-sdk/src/store.rs) 和主机 SDK 提供本地验证环境 | 手机平台适配、RV1106 常驻进程和固件 IPC 待实现。 |
+| `crates/mpc-wire/` | [主机传输](../crates/mpc-host-sdk/src/transport/pipe.rs) 使用 Unix stream | 设备协议编解码、认证通道及分块重组待实现。 |
+| `crates/mpc-platform/`、`apps/mpcd/` | [主机存储](../crates/mpc-host-sdk/src/store/storage.rs) 和主机 SDK 提供本地验证环境 | 手机平台适配、RV1106 常驻进程和固件 IPC 待实现。 |
 | `tests/vectors/`、`fuzz/`、`benches/` | 现有用例位于各 crate、[实验工具测试](../tools/mpc-lab/tests/) 和 [C 互操作测试](../tests/interop/) | 三个规划目录均未建立，专用向量集、模糊测试和基准套件仍待落实。 |
 
 ### 3.1 产品目标分层职责

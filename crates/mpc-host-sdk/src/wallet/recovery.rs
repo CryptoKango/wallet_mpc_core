@@ -1,11 +1,9 @@
 //! R1 uses a surviving native endpoint and an independently encrypted lost-role backup.
-use crate::{
-    backend::{Key, verify},
-    diagnostics::{Method, Operation, Phase},
-    store::{Rotation, State},
-    types::*,
-    wallet::Wallet,
-};
+use super::Wallet;
+use crate::backend::{Key, verify};
+use crate::diagnostics::{Method, Operation, Phase};
+use crate::store::{Rotation, State};
+use crate::types::{Descriptor, Error, Result, Stage, Ticket, encode, hash, random};
 use ed25519_dalek::{Signer, VerifyingKey};
 use mpc_crypto::backup::WrappingKey;
 use std::os::unix::net::UnixStream;

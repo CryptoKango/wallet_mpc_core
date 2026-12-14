@@ -1,4 +1,9 @@
-use super::*;
+use super::Wallet;
+use crate::backend::verify;
+use crate::diagnostics::{Method, Operation, Phase};
+use crate::store::Request;
+use crate::types::{Descriptor, Error, Profile, Result, Signature, Stage, decode, encode, hash};
+use std::os::unix::net::UnixStream;
 
 impl Wallet {
     /// The native caller authorizes this exact payload and context before invoking sign.

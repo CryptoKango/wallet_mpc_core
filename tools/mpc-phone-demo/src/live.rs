@@ -1,5 +1,9 @@
 //! Interactive development session; one USB connection carries bounded operation codes.
-use crate::{operations::Group, usb};
+use crate::{
+    hardware_log::{self, Outcome},
+    operations::Group,
+    usb,
+};
 use serde_json::{Value, json};
 use std::{
     io::Read,
@@ -7,7 +11,7 @@ use std::{
     path::Path,
     sync::mpsc,
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tempfile::TempDir;
 
@@ -132,7 +136,8 @@ impl Drop for Live {
     }
 }
 
-/// Dispatch commands from s on A's groups. EOF closes normally; failures abort the session.
+/// `s: &TcpStream` 为已配对连接，`groups: &mut [Group]` 为按配置排列的 A 端密钥组。
+/// 返回 `Result<(), String>`，正常断开为 Ok，读取、执行或回执写入失败时返回错误并结束会话。
 pub(crate) fn serve(mut s: &TcpStream, groups: &mut [Group]) -> Result<(), String> {
     loop {
         s.set_read_timeout(Some(Duration::from_secs(900)))
@@ -143,14 +148,27 @@ pub(crate) fn serve(mut s: &TcpStream, groups: &mut [Group]) -> Result<(), Strin
         }
         timeout(s)?;
         let op = usb::bytes::<1>(s)?[0];
-        let index = usize::from(id[0].checked_sub(1).ok_or("未知配置")?);
-        let group = groups.get_mut(index).ok_or("未知配置")?;
-        let result = group.execute(s, op).map_err(|e| e.to_string())?;
-        eprintln!(
-            "硬件 A 已完成操作 {op}，配置 {}，epoch {}",
-            id[0], result["epoch"]
-        );
-        usb::put(s, &[1])?;
+        let started = Instant::now();
+        let profile = usb::profile(id[0]).ok();
+        let report = |outcome| {
+            eprintln!(
+                "{}",
+                hardware_log::line(
+                    profile,
+                    hardware_log::operation_name(op),
+                    started.elapsed(),
+                    outcome
+                )
+            );
+        };
+        let row = id[0]
+            .checked_sub(1)
+            .and_then(|index| groups.get_mut(usize::from(index)))
+            .ok_or_else(|| "未知配置".to_owned())
+            .and_then(|group| group.execute(s, op).map_err(|e| e.to_string()))
+            .inspect_err(|_| report(Outcome::Failed))?;
+        usb::put(s, &[1]).inspect_err(|_| report(Outcome::ReplyFailed(&row)))?;
+        report(Outcome::Success(&row));
     }
 }
 

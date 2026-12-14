@@ -1,6 +1,15 @@
-use super::*;
+use super::{Candidate, Participant};
 use crate::backup::{Error, WrappingKey};
-use keygen::key_refresh::{self, KeyshareForRefresh};
+use ed25519_dalek::Signature;
+use rand_core::{CryptoRng, RngCore};
+use sl_dkls23::keygen::key_refresh::{self, KeyshareForRefresh};
+use sl_dkls23::{
+    keygen,
+    setup::{self, ArcSigner},
+};
+use sl_mpc_mate::{coord::Relay, message::InstanceId};
+use std::sync::Arc;
+use zeroize::Zeroizing;
 
 impl Candidate {
     /// 核对两方门限、角色编号及本端标量对应的公开验证点。

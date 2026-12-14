@@ -6,7 +6,9 @@
 
 ## 主机 SDK 接入与验收
 
-**0.1.3 需要双端同步升级。** 本版保留 C ABI 1，更新会话认证域和本地签名记录格式。请在升级前处理未决操作。详见[升级与故障处理](docs/host-sdk.md#013-升级注意事项)和[整改及验收记录](docs/sdk-0.1.3-validation.md)。Rust 通过 `mpc_host_sdk::SDK_VERSION` 查询发布版本，C 通过 `cndt_host_sdk_version()` 查询。
+**0.1.4** 统一使用 `mod.rs` 管理 Rust 目录模块，SDK 公开调用路径和 C ABI 1 保持不变。开发时可执行 `./scripts/check-module-layout.py`，详见 [Rust 模块约定](AGENTS.md#5-rust-和平台工程)。
+
+**从 0.1.2 升级至 0.1.3 或之后版本时需要双端同步升级。** 0.1.3 保留 C ABI 1，更新会话认证域和本地签名记录格式。请在升级前处理未决操作。详见[升级与故障处理](docs/host-sdk.md#013-升级注意事项)和[整改及验收记录](docs/sdk-0.1.3-validation.md)。Rust 通过 `mpc_host_sdk::SDK_VERSION` 查询发布版本，C 通过 `cndt_host_sdk_version()` 查询。
 
 U 盾固件工程师请从 [RV1106 U 盾固件接入指南](docs/rv1106-firmware-integration.md) 开始，按板端资源、字节收发、SDK 调用和实机验收顺序对接。同进程接入可先执行 `./scripts/build-rv1106-so.py --check`，详见 [RV1106 动态库构建与加载验证](docs/rv1106-so-build.md)。
 
@@ -56,6 +58,18 @@ rsync -a dist/mpc-phone-example/native/ ../mpc_phone_example/native/
 构建方安装相应的 Rust targets。Android 默认使用 NDK 28.2.13676358、API 24，可设置 `ANDROID_NDK_HOME`、`ANDROID_API_LEVEL`。Apple 目标需要 Xcode；在 Apple Silicon 上另需 Intel Mac 产物时，安装 `x86_64-apple-darwin` 并显式传入该 target。每个目标目录含原生库及 SHA-256 清单，桌面目标还含 `hardware-a`。在 Flutter 项目运行 `flutter test`，或用 `./scripts/hardware-a.sh android` 配合手机 USB 联调。原生 USB 回归命令为 `cargo test --locked -p mpc_phone_demo --test usb`。
 
 Flutter 联调 ABI 的 C 声明由 `./scripts/generate-phone-header.sh` 从 Rust 导出函数生成，保存为 `include/cndt_mpc_phone_demo.h`。构建机使用 cbindgen 0.29.2，可运行 `cargo install --locked --version 0.29.2 --root target/sdk-tools cbindgen` 安装。打包脚本会校验声明，并将其随库交付到 `native/include/`。复制后在 Flutter 示例根目录运行 `flutter pub get` 和 `dart run ffigen --config ffigen.yaml` 即可更新 Dart 绑定。
+
+### 硬件 A 终端日志
+
+每组 DKG 和每条已收齐的操作指令各输出一行结果。链名和操作名与手机选择项一致。以下为格式示例，耗时仅作演示。
+
+```text
+[硬件 A] EVM | 签名测试消息 | 结果 成功 | 耗时 52.371 ms | epoch 1
+[硬件 A] BTC Taproot | R1 恢复手机 B | 结果 成功 | 耗时 38.210 ms | epoch 2 → 3
+[硬件 A] Solana | 校验备份 | 结果 失败 | 耗时 0.145 ms
+```
+
+计时使用 A 端单调时钟。创建按组计时，从初始化到双方确认激活，包含备份和提交。交互操作从收齐指令计到写出回执或遇到错误，包含通信等待，排除等待用户操作的时间。若 A 已执行但写回失败，显示“执行成功，回执发送失败”，需核对双方状态。手机本地拦截的请求不会出现在 A 端。每次启动模拟器加载当前二进制，已运行的会话沿用启动时的版本。
 
 ## 查看双方 DKG 的完整公开结果
 
@@ -157,9 +171,9 @@ cargo run --locked --release -p mpc-lab --bin dkls23-lab
 cargo test --locked -p mpc-lab --test dkls23
 ```
 
-`mpc-crypto` 的 `dkls23` feature 启用实验适配器。使用 crates.io 发布包 `sl-dkls23 1.0.1-beta`，以 Cargo.lock 的包校验和固定源码。包内记录的 Git 基线为 `e199368b476c0db6af31d711327e8c82363ef839`，并标注 `dirty: true`，因此复现以发布包为准。原 RV1106 报告未提供精确版本。[上游仓库](https://github.com/silence-laboratories/dkls23) · [适配器](crates/mpc-crypto/src/dkls23.rs)
+`mpc-crypto` 的 `dkls23` feature 启用实验适配器。使用 crates.io 发布包 `sl-dkls23 1.0.1-beta`，以 Cargo.lock 的包校验和固定源码。包内记录的 Git 基线为 `e199368b476c0db6af31d711327e8c82363ef839`，并标注 `dirty: true`，因此复现以发布包为准。原 RV1106 报告未提供精确版本。[上游仓库](https://github.com/silence-laboratories/dkls23) · [适配器](crates/mpc-crypto/src/dkls23/mod.rs)
 
-双进程实验通过 `mpc-runtime` 的 `dkls23-lab` feature 装配 DKLs23。两端各自运行一个 runtime。它先把收到的协议帧交给 `mpc-engine` 校验会话、对端角色和顺序，提交接收记录后才把载荷交给上游后端。相邻的相同重复帧只交付一次，冲突帧或提交失败会终止本次协议。该适配器依赖实验专用的私有直连推送通道。[运行时](crates/mpc-runtime/src/dkls23/mod.rs) · [收包适配器](crates/mpc-runtime/src/dkls23/relay.rs)
+双进程实验通过 `mpc-runtime` 的 `dkls23-lab` feature 装配 DKLs23。两端各自运行一个 runtime。它先把收到的协议帧交给 `mpc-engine` 校验会话、对端角色和顺序，提交接收记录后才把载荷交给上游后端。相邻的相同重复帧只交付一次，冲突帧或提交失败会终止本次协议。该适配器依赖实验专用的私有直连推送通道。[运行时](crates/mpc-runtime/src/dkls23/session.rs) · [收包适配器](crates/mpc-runtime/src/dkls23/relay/envelope.rs)
 
 两端各做一次 DKG，随后用各自的候选份额签两笔花费不同前序输出的交易。每笔签名独立创建协议实例，绑定密钥组、请求 ID 与摘要，并从本端 RNG 取得新种子。同一请求 ID 和摘要重投时返回已完成的公开签名，更换摘要会触发冲突；中断的请求保留占位。实验每组最多记录 256 个签名请求，满额后仍可重放已完成结果。这个交易实验的份额、请求记录和收包检查点随进程销毁。主机钱包的跨重启持久化和签名对账见[主机 SDK 接入契约](docs/host-sdk.md)。[请求记录](crates/mpc-engine/src/requests.rs) · [两端调用流程](tools/mpc-lab/src/bin/dkls23-lab/participant.rs)
 

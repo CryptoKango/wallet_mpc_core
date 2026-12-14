@@ -13,8 +13,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-#[path = "cases/faults.rs"]
-mod faults;
+mod cases;
 
 struct Sandbox(PathBuf);
 impl Sandbox {

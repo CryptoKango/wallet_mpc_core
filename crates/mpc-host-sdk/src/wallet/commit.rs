@@ -1,4 +1,8 @@
-use super::*;
+use super::Wallet;
+use crate::diagnostics::{Operation, Phase};
+use crate::types::{Error, Result, Stage, encode, hash};
+use mpc_crypto::backup::WrappingKey;
+use std::os::unix::net::UnixStream;
 
 impl Wallet {
     /// Both clients supply the exact remotely read-back bytes for their own backup.

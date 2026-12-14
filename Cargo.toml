@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/mpc-host-ffi", "crates/mpc-host-sdk", "crates/mpc-types", "crates/mpc-runtime", "crates/mpc-ffi", "crates/mpc-engine", "crates/mpc-crypto", "tools/mpc-lab", "tools/mpc-phone-demo"]
 
 [workspace.package]
-version = "0.1.3"
+version = "0.1.5"
 edition = "2024"
 rust-version = "1.99.1"
 publish = false

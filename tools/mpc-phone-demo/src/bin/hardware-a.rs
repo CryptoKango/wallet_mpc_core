@@ -41,7 +41,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         for row in rows {
             let p = usb::profile(row["profile"].as_u64().ok_or("missing profile")? as u8)?;
             println!(
-                "{p:?} A 地址 {}\n组公钥 {}",
+                "{} A 地址 {}\n组公钥 {}",
+                mpc_phone_demo::chain_name(p),
                 row["address"].as_str().ok_or("missing address")?,
                 row["publicKey"].as_str().ok_or("missing public key")?
             );

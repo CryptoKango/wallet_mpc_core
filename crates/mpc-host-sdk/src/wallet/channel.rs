@@ -1,4 +1,9 @@
-use super::*;
+use super::Wallet;
+use crate::diagnostics::{Phase, Trace};
+use crate::transport::Pipe;
+use crate::types::{Error, Result, Role, hash, random};
+use ed25519_dalek::{Signer, VerifyingKey};
+use std::os::unix::net::UnixStream;
 
 impl Wallet {
     /// The caller supplies a private local socket. Both parties prove ownership of their enrolled identity keys.
@@ -14,7 +19,7 @@ impl Wallet {
     /// # 返回值
     ///
     /// `Result<(Pipe, [u8; 32])>`。成功依次返回已认证的双端通道和新鲜会话标识。身份或签名校验失败返回 Unauthorized，收发失败返回 IO 错误。
-    pub(crate) fn channel(
+    pub(super) fn channel(
         &self,
         socket: UnixStream,
         roster: [[u8; 32]; 2],

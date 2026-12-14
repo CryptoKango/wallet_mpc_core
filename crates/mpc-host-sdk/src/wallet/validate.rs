@@ -1,4 +1,8 @@
-use super::*;
+use super::Wallet;
+use crate::backend::verify;
+use crate::diagnostics::{Method, Operation, Phase};
+use crate::types::{Descriptor, Error, Result, Stage, encode, hash};
+use std::os::unix::net::UnixStream;
 
 impl Wallet {
     /// 解封本端长期包并核对角色及公开组信息，恢复阶段拒绝此操作。

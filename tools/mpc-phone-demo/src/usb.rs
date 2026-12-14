@@ -1,5 +1,10 @@
 //! Developer-only loopback transport forwarded by adb reverse or USB iproxy.
-use crate::{address, operations::Group, session, tunnel};
+use crate::{
+    address,
+    hardware_log::{self, Outcome},
+    operations::Group,
+    session, tunnel,
+};
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 use mpc_host_sdk::{Permit, Profile, Role, Stage};
 use serde_json::{Value, json};
@@ -121,7 +126,17 @@ pub fn hardware_with(
     put(s, &issuer.verifying_key().to_bytes())?;
     let mut groups = Vec::new();
     let rows = run_groups(selection, root, |p, dir| {
-        let (row, group) = hardware_group(s, dir, p, &issuer)?;
+        let started = Instant::now();
+        let result = hardware_group(s, dir, p, &issuer);
+        let outcome = match &result {
+            Ok((row, _)) => Outcome::Success(row),
+            Err(_) => Outcome::Failed,
+        };
+        eprintln!(
+            "{}",
+            hardware_log::line(Some(p), "DKG 创建并激活", started.elapsed(), outcome)
+        );
+        let (row, group) = result?;
         if live {
             groups.push(group);
         }
@@ -140,7 +155,7 @@ fn hardware_group(
     p: Profile,
     issuer: &SigningKey,
 ) -> Result<(Value, Group), String> {
-    eprintln!("创建 {p:?} 密钥组");
+    eprintln!("[硬件 A] {} | 开始创建密钥组", hardware_log::chain_name(p));
     let (wallet, recovery) = session::endpoint(
         &root.join("hardware"),
         Role::Hardware,

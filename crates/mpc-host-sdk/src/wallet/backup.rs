@@ -1,4 +1,9 @@
-use super::*;
+use super::Wallet;
+use crate::backend::Key;
+use crate::diagnostics::{Method, Operation, Phase, Trace};
+use crate::store::State;
+use crate::types::{Descriptor, Error, Result, Stage, hash};
+use mpc_crypto::backup::WrappingKey;
 
 impl Wallet {
     /// 读取当前代的备份密文，供宿主独立保存和读回。

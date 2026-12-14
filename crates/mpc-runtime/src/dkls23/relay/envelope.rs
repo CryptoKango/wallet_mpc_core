@@ -1,5 +1,3 @@
-//! Session envelope for a private, authenticated, direct peer connection in the lab.
-//! DKLs23 still performs its own protocol message authentication and round checks.
 use mpc_engine::{CheckpointStore, Delivery, Endpoint, Receipt, Role, SessionInbox};
 use sha2::{Digest, Sha256};
 use sl_mpc_mate::{
@@ -30,7 +28,7 @@ pub struct SessionRelay<'a, R, S> {
 /// # 返回值
 ///
 /// `u8`。硬件为 1，手机为 2。
-fn role_byte(role: Role) -> u8 {
+pub(super) fn role_byte(role: Role) -> u8 {
     match role {
         Role::Hardware => 1,
         Role::Phone => 2,
@@ -77,7 +75,7 @@ impl<'a, R, S: CheckpointStore> SessionRelay<'a, R, S> {
     /// # 返回值
     ///
     /// `Option<Result<Vec<u8>, ()>>`。首次合法帧返回 Some(Ok(载荷))，重复帧返回 None，非法帧返回 Some(Err(()))。
-    fn accept(&mut self, mut frame: Vec<u8>) -> Option<Result<Vec<u8>, ()>> {
+    pub(super) fn accept(&mut self, mut frame: Vec<u8>) -> Option<Result<Vec<u8>, ()>> {
         if frame.len() <= 37 || frame[..32] != self.session {
             return Some(Err(()));
         }
@@ -218,6 +216,3 @@ impl<R: Relay, S: CheckpointStore> Relay for SessionRelay<'_, R, S> {
         MaybeFeed::skip()
     }
 }
-
-#[cfg(test)]
-mod tests;

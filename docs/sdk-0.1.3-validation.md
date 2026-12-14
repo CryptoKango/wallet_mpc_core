@@ -15,7 +15,7 @@
 | 存储升级 | 验证 v1 签名记录能读出且默认需要对账。 | legacy_result_requires_confirmation |
 | 发布版本 | 检查依赖变化对摘要的影响，工作区自增不会再次触发递增。 | [Python 测试](../tests/test_sdk_version.py) |
 
-[生命周期故障测试](../crates/mpc-host-sdk/tests/cases/faults.rs) · [兼容读取与签名存储](../crates/mpc-host-sdk/src/store.rs) · [外部 C 调用程序](../tests/interop/host_lifecycle.c) · [版本迁移与协议](host-sdk.md)
+[生命周期故障测试](../crates/mpc-host-sdk/tests/cases/faults.rs) · [兼容读取与签名存储](../crates/mpc-host-sdk/src/store/storage.rs) · [外部 C 调用程序](../tests/interop/host_lifecycle.c) · [版本迁移与协议](host-sdk.md)
 
 ## 2. 本次执行结果
 

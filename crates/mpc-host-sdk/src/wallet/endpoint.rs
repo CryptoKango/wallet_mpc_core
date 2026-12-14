@@ -1,35 +1,20 @@
-mod backup;
-mod channel;
-mod commit;
-mod create;
-mod sign;
-mod validate;
-
-use crate::{
-    backend::{Key, Party, verify},
-    diagnostics::{Method, Operation, Phase, Trace},
-    store::{Request, State, Store},
-    transport::Pipe,
-    types::*,
-};
-use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
+use crate::backend::{Key, Party};
+use crate::store::{State, Store};
+use crate::types::{Descriptor, Error, Result, Role, Stage, random};
+use ed25519_dalek::{SigningKey, VerifyingKey};
 use mpc_crypto::backup::WrappingKey;
-use std::{
-    os::unix::net::UnixStream,
-    path::Path,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::path::Path;
 
 pub struct Wallet {
     pub(crate) logs: crate::Diagnostics,
-    pub(crate) role: Role,
-    pub(crate) identity: SigningKey,
-    pub(crate) device_key: WrappingKey,
-    pub(crate) challenge: [u8; 32],
-    pub(crate) store: Store,
-    issuer: VerifyingKey,
-    control: crate::SessionControl,
-    timeout: std::time::Duration,
+    pub(super) role: Role,
+    pub(super) identity: SigningKey,
+    pub(super) device_key: WrappingKey,
+    pub(super) challenge: [u8; 32],
+    pub(super) store: Store,
+    pub(super) issuer: VerifyingKey,
+    pub(super) control: crate::SessionControl,
+    pub(super) timeout: std::time::Duration,
 }
 impl Wallet {
     /// One local directory and one set of trusted native credentials per endpoint and key group.
@@ -97,7 +82,7 @@ impl Wallet {
         Ok(wallet)
     }
     /// &self 为本端钱包，s（&State）为已验签状态。解封当前包或恢复中的旧包，失败返回 DeviceKey。
-    pub(crate) fn check_device(&self, s: &State) -> Result<()> {
+    pub(super) fn check_device(&self, s: &State) -> Result<()> {
         if s.stage == Stage::Aborted {
             return Ok(());
         }
@@ -110,7 +95,7 @@ impl Wallet {
         self.open_local(d, blob).map(drop)
     }
     /// &self 使用本机密钥解封 d（&Descriptor）绑定的 blob（&[u8]）。返回已核对的 Key 或设备解封错误。
-    fn open_local(&self, d: &Descriptor, blob: &[u8]) -> Result<Key> {
+    pub(super) fn open_local(&self, d: &Descriptor, blob: &[u8]) -> Result<Key> {
         Key::open(
             d,
             self.party(d.identities),
@@ -165,7 +150,7 @@ impl Wallet {
     /// # 返回值
     ///
     /// `Result<State>`。成功返回验过身份签名的本地状态；文件缺失返回 State。
-    pub(crate) fn state(&self) -> Result<State> {
+    pub(super) fn state(&self) -> Result<State> {
         self.store.read(&self.identity)?.ok_or(Error::State)
     }
     /// 返回本端已持久化的阶段和公开描述符。
@@ -191,7 +176,7 @@ impl Wallet {
     /// # 返回值
     ///
     /// `Party<'_>`。本端角色和身份密钥引用，以及登记的对端身份公钥。
-    pub(crate) fn party(&self, roster: [[u8; 32]; 2]) -> Party<'_> {
+    pub(super) fn party(&self, roster: [[u8; 32]; 2]) -> Party<'_> {
         Party {
             role: self.role,
             identity: &self.identity,

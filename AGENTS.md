@@ -69,7 +69,13 @@
 
 Rust 函数和方法的文档注释按签名写明入参与返回值。按声明顺序说明参数名、类型、用途及长度、单位等适用约束；说明返回类型、元组各项、空值和错误的语义。FFI 另须说明输出指针、所需容量、所有权，并保留 `# Safety`。变更签名时同步更新注释与生成绑定。
 
-各库的 `src/lib.rs` 作为公共入口，只放 crate 文档、属性、模块声明和明确的 `pub use`。类型和实现按职责放入具名模块，相关类型、错误与方法就近维护。移动已有实现时保留调用方使用的公开路径，并核对受影响的 FFI 导出。
+**Rust 模块布局**。以下规则覆盖整个 workspace，包括核心库、FFI、实验工具和测试辅助目录。
+
+- 每个库以 `src/lib.rs` 为 crate 入口。含文件子模块的普通模块统一使用 `name/mod.rs` 作为目录入口。上级仍声明 `mod name;` 或 `pub mod name;`，不要同时保留 `name.rs`，不要用 `#[path]` 绕过目录入口。
+- `lib.rs` 与 `mod.rs` 只放模块文档、属性、模块声明和显式再导出。按需选择私有、`pub(super)`、`pub(crate)` 或 `pub`，不要用通配符再导出。类型、常量、宏、函数、`impl` 和测试实现放在具名文件中。
+- 单一职责且没有文件子模块时保留 `name.rs`，允许在叶子文件保留内联 `#[cfg(test)] mod tests`。新增文件子模块时将原实现按职责迁入同名目录，例如 `backend/mod.rs` 管理 `key.rs`、`dkg.rs`、`sign.rs`、`verify.rs`、`backup.rs`、`refresh.rs`。
+- Cargo 独立目标保持原入口，包括 `main.rs`、`src/bin/` 的二进制目标、`build.rs`、集成测试、示例和基准。其下的普通目录模块仍使用 `mod.rs`。文件迁移保留外部 Rust 路径、条件编译、C 符号及数据格式，更新文档链接，核对生成头文件。
+- 提交前运行 `./scripts/check-module-layout.py` 检查布局，再按第 8 节验证受影响目标。
 
 - 用 Cargo workspace 管理 Rust 模块，依赖集中声明，提交 `Cargo.lock`，固定精确工具链。创建新 crate 可使用 `cargo new`，不套用 Flutter 生成脚本。
 - 不假定整套依赖支持 `no_std` 或 OP-TEE；先验证选定依赖和目标工具链。

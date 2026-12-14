@@ -7,6 +7,8 @@ description: 在 cndt-mpc-core 中开发或修改 Rust 密码学后端适配、�
 
 以根目录 `AGENTS.md` 为工程约定，按需读取 `docs/mpc-core-architecture-v0.1.md` 和接口文档相关章节。不能将仍未确定的恢复、通道或派生策略自动补成产品行为。
 
+遵循 `AGENTS.md` 第 5 节。单一职责的叶子用 `name.rs`。新增文件子模块时迁移为 `name/mod.rs`，按职责将实现、类型及常量放入具名文件。入口只写文档、属性、模块声明和显式再导出，按最小范围设置可见性。更新引用并运行 `./scripts/check-module-layout.py`、受影响测试和 SDK 版本检查。
+
 ## 落地步骤
 
 1. 检查实际 Cargo workspace、工具链、依赖锁和现有修改；没有 workspace 时，只有任务授权创建骨架才执行初始化，不假定规划目录已经存在。
